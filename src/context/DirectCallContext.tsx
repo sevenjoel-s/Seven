@@ -3,7 +3,7 @@ import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
 import { useWebSocket } from './WebSocketContext';
 import { db } from '../lib/firebase';
-import { createCallRecord, createNotification, updateCallRecord } from '../lib/firestoreActions';
+import { createCallRecord, createNotification, triggerLocalDeviceNotification, updateCallRecord } from '../lib/firestoreActions';
 import { fetchRtcConfiguration } from '../lib/rtcConfig';
 import { CallRecord, SupportAgentInfo } from '../types/domain';
 
@@ -626,6 +626,10 @@ export const DirectCallProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setIncomingCall(payload);
         setPhase('incoming');
         startRingtone();
+        triggerLocalDeviceNotification(
+          `Incoming ${payload.callType === 'video' ? 'Video' : 'Voice'} Call`,
+          `${payload.callerName} is calling${payload.orderId ? ' regarding an order' : ''}.`
+        );
       } else if (type === 'call:claimed') {
         const callId = String(msg.callId || '');
         if (incomingCallRef.current?.callId === callId) {

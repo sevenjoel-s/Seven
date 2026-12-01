@@ -313,25 +313,47 @@ export const CustomerPortal: React.FC = () => {
 
   useEffect(() => {
     const unsubProductWs = wsSubscribe((event) => {
-      if (event.type === 'product:published' && event.payload) {
-        const p = event.payload as {
-          productId?: string;
-          name?: string;
-          sku?: string;
-          priceLabel?: string;
-          publisherName?: string;
+      if (event.type === 'product:published') {
+        const raw = event as {
+          payload?: {
+            productId?: string;
+            id?: string;
+            name?: string;
+            sku?: string;
+            priceLabel?: string;
+            publisherName?: string;
+          };
+          product?: {
+            id?: string;
+            name?: string;
+            sku?: string;
+            price?: number;
+            contactForPrice?: boolean;
+            currency?: string;
+            unit?: string;
+          };
+          message?: string;
+          publishedBy?: string;
         };
-        if (p.name) {
+        const p = raw.payload || raw.product;
+        if (p?.name) {
+          const fallbackPriceLabel =
+            raw.payload?.priceLabel ||
+            (raw.product
+              ? raw.product.contactForPrice
+                ? 'Contact for Price'
+                : `${raw.product.currency || 'ETB'} ${(raw.product.price ?? 0).toFixed(2)} / ${raw.product.unit || 'Unit'}`
+              : undefined);
           setLiveProductAlert({
-            productId: p.productId,
+            productId: raw.payload?.productId || p.id,
             name: p.name,
             sku: p.sku || '',
-            priceLabel: p.priceLabel,
-            publisherName: p.publisherName,
+            priceLabel: fallbackPriceLabel,
+            publisherName: raw.payload?.publisherName || raw.publishedBy,
           });
           triggerLocalDeviceNotification(
             `New Product: ${p.name}`,
-            `${p.sku ? `SKU ${p.sku} · ` : ''}${p.priceLabel || 'Available now in 7Sunday Ethiopia Catalog'}`
+            `${p.sku ? `SKU ${p.sku} · ` : ''}${fallbackPriceLabel || 'Available now in 7Sunday Ethiopia Catalog'}`
           );
         }
       }
@@ -463,6 +485,15 @@ export const CustomerPortal: React.FC = () => {
   const cartCount = useMemo(() => cartItemsState.reduce((s, i) => s + i.quantity, 0), [cartItemsState]);
   const cartSubtotal = useMemo(() => cartOrderItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0), [cartOrderItems]);
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadMessageNotifications = useMemo(
+    () => notifications.filter((n) => !n.read && (n.type === 'message' || n.type === 'support')),
+    [notifications]
+  );
+  const unreadMessageCount = unreadMessageNotifications.length;
+  const unreadConversationIds = useMemo(
+    () => Array.from(new Set(unreadMessageNotifications.map((n) => n.linkId).filter(Boolean) as string[])),
+    [unreadMessageNotifications]
+  );
 
   const persistCart = async (nextItems: ShoppingCartItem[]) => {
     setCartItemsState(nextItems);
@@ -523,9 +554,18 @@ export const CustomerPortal: React.FC = () => {
       openPriceInquiry(product, quantity);
       return;
     }
+    const maxAllowed = product.availabilityStatus === 'preorder' ? 999 : Math.max(0, product.stock);
+    if (maxAllowed <= 0) {
+      setFormError(`${product.name} is currently out of stock.`);
+      return;
+    }
     const qtyToAdd = Math.max(1, Math.floor(quantity));
     const existing = cartItemsState.find((i) => i.productId === product.id);
-    const nextQty = (existing?.quantity || 0) + qtyToAdd;
+    const requestedTotal = (existing?.quantity || 0) + qtyToAdd;
+    const nextQty = Math.min(maxAllowed, requestedTotal);
+    if (requestedTotal > maxAllowed) {
+      setFormError(`Only ${maxAllowed} ${product.unit || 'unit'}(s) of ${product.name} are available in stock.`);
+    }
     const item: ShoppingCartItem = {
       productId: product.id,
       name: product.name,
@@ -541,12 +581,23 @@ export const CustomerPortal: React.FC = () => {
       ? cartItemsState.map((i) => (i.productId === product.id ? item : i))
       : [...cartItemsState, item];
     await persistCart(nextItems);
-    setNotice(`Added ${qtyToAdd} × ${product.name} to your Shopping Cart.`);
+    setNotice(`Added ${nextQty - (existing?.quantity || 0) || qtyToAdd} × ${product.name} to your Shopping Cart.`);
   };
 
   const updateCartItemQty = async (productId: string, delta: number) => {
+    const liveProd = activeCatalogProducts.find((p) => p.id === productId);
+    const maxAllowed =
+      liveProd && liveProd.availabilityStatus !== 'preorder' ? Math.max(1, liveProd.stock) : 999;
     const nextItems = cartItemsState
-      .map((i) => (i.productId === productId ? { ...i, quantity: i.quantity + delta } : i))
+      .map((i) => {
+        if (i.productId !== productId) return i;
+        const nextQty = i.quantity + delta;
+        if (delta > 0 && nextQty > maxAllowed) {
+          setFormError(`Maximum available stock reached (${maxAllowed} ${liveProd?.unit || 'units'}) for ${i.name}.`);
+          return { ...i, quantity: maxAllowed };
+        }
+        return { ...i, quantity: nextQty };
+      })
       .filter((i) => i.quantity > 0);
     await persistCart(nextItems);
   };
@@ -734,7 +785,7 @@ export const CustomerPortal: React.FC = () => {
     { id: 'tracking', label: 'Order Tracking', shortLabel: 'Tracking', Icon: Truck },
     { id: 'audio_call', label: 'Audio Call', shortLabel: 'Audio', Icon: Phone },
     { id: 'video_call', label: 'Video Call', shortLabel: 'Video', Icon: Video },
-    { id: 'messages', label: 'Messages', shortLabel: 'Messages', Icon: MessageSquare },
+    { id: 'messages', label: 'Messages', shortLabel: 'Messages', Icon: MessageSquare, badge: unreadMessageCount || undefined },
     { id: 'notifications', label: 'Notifications', shortLabel: 'Alerts', Icon: Bell, badge: unreadCount || undefined },
     { id: 'profile', label: 'My Profile', shortLabel: 'Profile', Icon: User },
     { id: 'support', label: 'Help and Support', shortLabel: 'Support', Icon: HelpCircle },
@@ -786,6 +837,7 @@ export const CustomerPortal: React.FC = () => {
     } else if (n.type === 'call') {
       setTab('audio_call');
     } else if (n.type === 'message' || n.type === 'support') {
+      if (n.linkId) setSelectedConvId(n.linkId);
       setTab('messages');
     } else if (n.linkTab === 'meetings') {
       setTab('meetings');
@@ -1378,12 +1430,14 @@ export const CustomerPortal: React.FC = () => {
                               min={1}
                               max={p.availabilityStatus === 'preorder' ? 999 : Math.max(1, p.stock)}
                               value={q}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const maxAllowed = p.availabilityStatus === 'preorder' ? 999 : Math.max(1, p.stock);
+                                const parsed = Math.max(1, Math.floor(Number(e.target.value) || 1));
                                 setCardQuantities((prev) => ({
                                   ...prev,
-                                  [p.id]: Math.max(1, Number(e.target.value) || 1),
-                                }))
-                              }
+                                  [p.id]: Math.min(maxAllowed, parsed),
+                                }));
+                              }}
                               aria-label={`Quantity for ${p.name}`}
                               className="w-16 min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-2 text-center text-xs font-semibold tabular-nums"
                             />
@@ -1950,6 +2004,12 @@ export const CustomerPortal: React.FC = () => {
               mode="customer_support"
               initialConversationId={selectedConvId}
               customerOrders={orders}
+              unreadConversationIds={unreadConversationIds}
+              onConversationOpened={(convId) => {
+                unreadMessageNotifications
+                  .filter((n) => !n.linkId || n.linkId === convId)
+                  .forEach((n) => updateDoc(doc(db, 'notifications', n.id), { read: true }).catch(() => {}));
+              }}
               onStartInstantCall={(_title, inviteeUids, _scope, callType = 'video') => {
                 const target = inviteeUids.find((id) => id !== profile?.uid) || 'support_queue';
                 setTab(callType === 'audio' ? 'audio_call' : 'video_call');
@@ -2401,7 +2461,7 @@ export const CustomerPortal: React.FC = () => {
           { id: 'products' as const, shortLabel: 'Products', Icon: ShoppingBag },
           { id: 'cart' as const, shortLabel: `Cart${cartCount ? ` (${cartCount})` : ''}`, Icon: ShoppingCart },
           { id: 'orders' as const, shortLabel: 'Orders', Icon: Package },
-          { id: 'messages' as const, shortLabel: 'Messages', Icon: MessageSquare },
+          { id: 'messages' as const, shortLabel: `Messages${unreadMessageCount ? ` (${unreadMessageCount})` : ''}`, Icon: MessageSquare },
         ].map(({ id, shortLabel, Icon }) => (
           <button
             key={id}

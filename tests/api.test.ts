@@ -249,6 +249,13 @@ describe('API Tests — Express Backend Endpoints & Security Headers', () => {
       expect(broadcastSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'product:published',
+          payload: expect.objectContaining({
+            productId: 'p_1',
+            name: 'Heavy Conveyor Belt',
+            sku: 'CONV-55',
+            priceLabel: 'Contact for Price',
+            publisherName: 'Test Runner',
+          }),
         })
       );
 

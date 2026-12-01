@@ -570,13 +570,22 @@ export async function processOrderStatusWithAudit(
         const prodRef = doc(db, 'products', item.productId);
         const prodSnap = await getDoc(prodRef);
         if (prodSnap.exists()) {
-          const currentStock = Number(prodSnap.data().stock || 0);
+          const prodData = prodSnap.data();
+          const currentStock = Number(prodData.stock || 0);
           const nextStock = Math.max(0, currentStock - item.quantity);
+          const nextAvailability =
+            prodData.availabilityStatus === 'preorder'
+              ? 'preorder'
+              : nextStock === 0
+              ? 'out_of_stock'
+              : nextStock <= 5
+              ? 'low_stock'
+              : 'in_stock';
           await setDoc(
             prodRef,
             {
               stock: nextStock,
-              availabilityStatus: nextStock === 0 ? 'out_of_stock' : nextStock <= 5 ? 'low_stock' : 'in_stock',
+              availabilityStatus: nextAvailability,
               updatedAt: now,
             },
             { merge: true }

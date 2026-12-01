@@ -215,13 +215,24 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
 
   useEffect(() => {
     const unsubWs = wsSubscribe((event) => {
-      if (event.type === 'product:published' && event.payload) {
-        const p = event.payload as { name?: string; sku?: string; priceLabel?: string };
-        if (p.name) {
-          setLiveProductBanner({ name: p.name, sku: p.sku || '', priceLabel: p.priceLabel });
+      if (event.type === 'product:published') {
+        const raw = event as {
+          payload?: { name?: string; sku?: string; priceLabel?: string };
+          product?: { name?: string; sku?: string; price?: number; contactForPrice?: boolean; currency?: string; unit?: string };
+        };
+        const p = raw.payload || raw.product;
+        if (p?.name) {
+          const fallbackPriceLabel =
+            raw.payload?.priceLabel ||
+            (raw.product
+              ? raw.product.contactForPrice
+                ? 'Contact for Price'
+                : `${raw.product.currency || 'ETB'} ${(raw.product.price ?? 0).toFixed(2)} / ${raw.product.unit || 'Unit'}`
+              : undefined);
+          setLiveProductBanner({ name: p.name, sku: p.sku || '', priceLabel: fallbackPriceLabel });
           triggerLocalDeviceNotification(
             `New Product Published: ${p.name}`,
-            `${p.sku ? `SKU ${p.sku} · ` : ''}${p.priceLabel || '7Sunday Ethiopia Catalog'}`
+            `${p.sku ? `SKU ${p.sku} · ` : ''}${fallbackPriceLabel || '7Sunday Ethiopia Catalog'}`
           );
         }
       }
@@ -364,10 +375,22 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
     }));
   }, [allUsers, customerDir]);
 
-  const navItems: Array<{ id: WorkspaceTab; label: string; shortLabel: string; Icon: React.ElementType }> = [
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadMessageNotifications = useMemo(
+    () => notifications.filter((n) => !n.read && (n.type === 'message' || n.type === 'support')),
+    [notifications]
+  );
+  const unreadMessageCount = unreadMessageNotifications.length;
+  const unreadConversationIds = useMemo(
+    () => Array.from(new Set(unreadMessageNotifications.map((n) => n.linkId).filter(Boolean) as string[])),
+    [unreadMessageNotifications]
+  );
+  const unreadCallCount = notifications.filter((n) => !n.read && n.type === 'call').length;
+
+  const navItems: Array<{ id: WorkspaceTab; label: string; shortLabel: string; Icon: React.ElementType; badge?: number }> = [
     { id: 'overview', label: 'Overview', shortLabel: 'Home', Icon: LayoutDashboard },
-    { id: 'messages', label: 'Messaging', shortLabel: 'Messages', Icon: MessageSquare },
-    { id: 'calls', label: 'Call Desk', shortLabel: 'Calls', Icon: PhoneCall },
+    { id: 'messages', label: 'Messaging', shortLabel: 'Messages', Icon: MessageSquare, badge: unreadMessageCount || undefined },
+    { id: 'calls', label: 'Call Desk', shortLabel: 'Calls', Icon: PhoneCall, badge: unreadCallCount || undefined },
     { id: 'meetings', label: 'Meetings & Calendar', shortLabel: 'Meetings', Icon: Video },
     { id: 'directory', label: 'Employee Directory', shortLabel: 'Team', Icon: Users },
     ...(canReports ? [{ id: 'reports' as const, label: 'Reports & Analytics', shortLabel: 'Reports', Icon: BarChart3 }] : []),
@@ -375,8 +398,6 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
     { id: 'downloads', label: 'Download App', shortLabel: 'Apps', Icon: Download },
     { id: 'settings', label: 'Sync & Security', shortLabel: 'Security', Icon: Settings },
   ];
-
-  const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
     <div className="min-h-screen bg-[#F5F8FC] dark:bg-slate-950 text-[#293858] dark:text-slate-100 flex">
@@ -403,22 +424,30 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
           </div>
 
           <nav className="p-3 space-y-1">
-            {navItems.map(({ id, label, Icon }) => (
+            {navItems.map(({ id, label, Icon, badge }) => (
               <button
                 key={id}
                 type="button"
+                aria-label={label}
                 onClick={() => {
                   setTab(id);
                   setMobileMenu(false);
                 }}
-                className={`w-full min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                   tab === id
                     ? 'bg-[#1178B9] text-white'
                     : 'text-[#EAF4FF]/85 hover:bg-white/10'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{label}</span>
+                <span className="flex items-center gap-3 truncate">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </span>
+                {badge !== undefined && badge > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-white text-[#082B59] text-[10px] font-bold tabular-nums">
+                    {badge}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -485,8 +514,10 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
                         onClick={() => {
                           updateDoc(doc(db, 'notifications', n.id), { read: true });
                           if (n.linkTab === 'meetings') setTab('meetings');
-                          else if (n.linkTab === 'messages') setTab('messages');
-                          else if (n.linkTab === 'calls' || n.type === 'call') setTab('calls');
+                          else if (n.linkTab === 'messages' || n.linkTab === 'support' || n.type === 'message' || n.type === 'support') {
+                            if (n.linkId) setSelectedConvId(n.linkId);
+                            setTab('messages');
+                          } else if (n.linkTab === 'calls' || n.type === 'call') setTab('calls');
                           else if ((n.linkTab === 'admin' || n.linkTab === 'products' || n.type === 'product') && canAdmin) setTab('admin');
                           setShowNotifications(false);
                         }}
@@ -720,6 +751,13 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
             <MessagingCenter
               mode="employee"
               initialConversationId={selectedConvId}
+              customerOrders={orders}
+              unreadConversationIds={unreadConversationIds}
+              onConversationOpened={(convId) => {
+                unreadMessageNotifications
+                  .filter((n) => !n.linkId || n.linkId === convId)
+                  .forEach((n) => updateDoc(doc(db, 'notifications', n.id), { read: true }).catch(() => {}));
+              }}
               onStartInstantCall={(title, inviteeUids, scope, callType = 'video') => {
                 const otherUid = inviteeUids.find((id) => id !== profile?.uid);
                 if (inviteeUids.length <= 2 && otherUid && directCallPhase === 'idle') {

@@ -67,6 +67,8 @@ interface MessagingCenterProps {
   ) => void;
   initialConversationId?: string | null;
   customerOrders?: CustomerOrder[];
+  unreadConversationIds?: string[];
+  onConversationOpened?: (conversationId: string) => void;
 }
 
 const REACTION_CHOICES = ['👍', '✅', '❤️', '👏'];
@@ -76,6 +78,8 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
   onStartInstantCall,
   initialConversationId,
   customerOrders = [],
+  unreadConversationIds = [],
+  onConversationOpened,
 }) => {
   const { profile, getToken } = useAuth();
   const { onlineUsers, send: wsSend, subscribe: wsSubscribe } = useWebSocket();
@@ -243,6 +247,7 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
       setMessages([]);
       return;
     }
+    onConversationOpened?.(selectedId);
     const q = query(
       collection(db, 'conversations', selectedId, 'messages'),
       orderBy('createdAt', 'asc'),
@@ -731,6 +736,7 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
                 const otherUids = conv.memberUids.filter((id) => id !== profile?.uid);
                 const anyOnline = otherUids.some((id) => onlineUidSet.has(id));
                 const linkedOrder = conv.orderId ? customerOrders.find((o) => o.id === conv.orderId) : undefined;
+                const hasUnread = unreadConversationIds.includes(conv.id) && selectedId !== conv.id;
                 return (
                   <button
                     key={conv.id}
@@ -738,21 +744,43 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
                     onClick={() => {
                       setSelectedId(conv.id);
                       setMobileThreadOpen(true);
+                      onConversationOpened?.(conv.id);
                     }}
                     className={`w-full text-left px-4 py-3 transition-colors flex items-start justify-between gap-2 ${
                       selectedId === conv.id
                         ? 'bg-[#EAF4FF] dark:bg-[#082B59]/40 border-l-4 border-[#1178B9]'
+                        : hasUnread
+                        ? 'bg-[#EAF4FF]/45 dark:bg-[#082B59]/20 hover:bg-[#EAF4FF]/70'
                         : 'hover:bg-[#F5F8FC] dark:hover:bg-slate-800/50'
                     }`}
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-[#15243A] dark:text-slate-100 truncate">
-                          {conv.name}
-                        </span>
-                        {anyOnline && (
-                          <span className="text-[11px] font-medium text-[#087CEB]">
-                            · Online
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {hasUnread && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-[#1178B9] shrink-0"
+                              aria-label="Unread messages"
+                            />
+                          )}
+                          <span
+                            className={`text-sm truncate ${
+                              hasUnread
+                                ? 'font-bold text-[#082B59] dark:text-[#EAF4FF]'
+                                : 'font-medium text-[#15243A] dark:text-slate-100'
+                            }`}
+                          >
+                            {conv.name}
+                          </span>
+                          {anyOnline && (
+                            <span className="text-[11px] font-medium text-[#087CEB] shrink-0">
+                              · Online
+                            </span>
+                          )}
+                        </div>
+                        {hasUnread && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#1178B9] text-white text-[10px] font-bold shrink-0">
+                            New
                           </span>
                         )}
                       </div>
@@ -761,7 +789,11 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
                       </p>
                       <p className="text-[11px] text-slate-400 tabular-nums">
                         {conv.type.replace('_', ' ')} · {conv.memberUids.length} members
-                        {linkedOrder ? ` · Order ${linkedOrder.orderNumber}` : conv.orderId ? ` · Ref ${conv.orderId.slice(0, 8)}` : ''}
+                        {linkedOrder
+                          ? ` · Order ${linkedOrder.orderNumber} (${linkedOrder.status.replace(/_/g, ' ')})`
+                          : conv.orderId
+                          ? ` · Ref ${conv.orderId.slice(0, 8)}`
+                          : ''}
                       </p>
                     </div>
                   </button>

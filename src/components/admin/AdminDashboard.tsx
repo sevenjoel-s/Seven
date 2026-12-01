@@ -2755,36 +2755,107 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
       </DocumentPreviewModal>
 
-      {/* Customer Orders Drilldown Modal */}
-      {selectedCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#082B59]/65 p-4">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[88vh] flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-[#15243A] dark:text-slate-100">{selectedCustomer.fullName}</h3>
-                <p className="text-xs text-slate-500">
-                  {selectedCustomer.email} {selectedCustomer.phone ? `· ${selectedCustomer.phone}` : ''}
-                </p>
+      {/* Customer Profile & Order History Modal */}
+      {selectedCustomer && (() => {
+        const custOrders = orders.filter((o) => o.customerUid === selectedCustomer.uid && (showDemoData || !o.isDemo));
+        const custSpend = custOrders.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#082B59]/65 p-4">
+            <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[88vh] flex flex-col">
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-[#15243A] dark:text-slate-100 truncate">{selectedCustomer.fullName}</h3>
+                  <p className="text-xs text-slate-500 truncate">
+                    {selectedCustomer.email} {selectedCustomer.phone ? `· ${selectedCustomer.phone}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCustomer(null)}
+                  aria-label="Close customer profile"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button type="button" onClick={() => setSelectedCustomer(null)} className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {orders.filter((o) => o.customerUid === selectedCustomer.uid).length === 0 ? (
-                <p className="py-8 text-center text-slate-500">This customer has not placed any orders yet.</p>
-              ) : (
-                orders
-                  .filter((o) => o.customerUid === selectedCustomer.uid)
-                  .map((o) => (
+
+              <div className="px-5 py-3 bg-[#F5F8FC] dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span>
+                    <strong>Status:</strong> <span className="capitalize">{selectedCustomer.status.replace('_', ' ')}</span>
+                  </span>
+                  <span>
+                    <strong>Orders:</strong> <span className="tabular-nums">{custOrders.length}</span>
+                  </span>
+                  <span>
+                    <strong>Total Spend:</strong> <span className="tabular-nums font-semibold">ETB {custSpend.toFixed(2)}</span>
+                  </span>
+                  <span>
+                    <strong>Registered:</strong> {new Date(selectedCustomer.createdAt).toLocaleDateString()}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(onOpenDirectChat || onOpenCustomerChat) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = selectedCustomer;
+                        setSelectedCustomer(null);
+                        if (onOpenDirectChat) onOpenDirectChat(target);
+                        else onOpenCustomerChat?.(target);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#EAF4FF] font-medium"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 text-[#1178B9]" /> Chat
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={callPhase !== 'idle'}
+                    onClick={() => {
+                      const target = selectedCustomer;
+                      setSelectedCustomer(null);
+                      setTab('calls');
+                      startCall({ targetUid: target.uid, targetName: target.fullName, callType: 'audio' });
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#EAF4FF] disabled:opacity-40 font-medium"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-[#1178B9]" /> Voice Call
+                  </button>
+                  <button
+                    type="button"
+                    disabled={callPhase !== 'idle'}
+                    onClick={() => {
+                      const target = selectedCustomer;
+                      setSelectedCustomer(null);
+                      setTab('calls');
+                      startCall({ targetUid: target.uid, targetName: target.fullName, callType: 'video' });
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1178B9] hover:bg-[#0D6096] disabled:opacity-40 text-white font-medium"
+                  >
+                    <Video className="w-3.5 h-3.5" /> Video Call
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-5 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                {custOrders.length === 0 ? (
+                  <p className="py-8 text-center text-slate-500">This customer has not placed any orders yet.</p>
+                ) : (
+                  custOrders.map((o) => (
                     <div key={o.id} className="py-3 flex items-center justify-between gap-3">
-                      <div>
+                      <div className="min-w-0">
                         <p className="font-mono font-bold text-[#082B59] dark:text-[#EAF4FF]">
                           {o.orderNumber} · {ORDER_STATUS_LABELS[o.status]}
                         </p>
                         <p className="text-slate-500 tabular-nums">
                           {new Date(o.createdAt).toLocaleString()} · {o.items.length} items · {o.currency} {o.total.toFixed(2)}
                         </p>
+                        {o.shippingAddress && (
+                          <p className="text-[11px] text-slate-400 truncate">
+                            Delivery: {o.shippingAddress}{o.deliveryCity ? `, ${o.deliveryCity}` : ''}
+                          </p>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -2792,17 +2863,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setSelectedCustomer(null);
                           setPreviewOrder(o);
                         }}
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF] font-medium"
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF] font-medium shrink-0"
                       >
                         View Invoice
                       </button>
                     </div>
                   ))
-              )}
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

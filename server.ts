@@ -629,6 +629,18 @@ export function createApp(options: AppOptions = {}) {
       wsWanted && options.broadcastAll
         ? options.broadcastAll({
             type: 'product:published',
+            payload: {
+              productId,
+              name,
+              sku,
+              category,
+              price,
+              contactForPrice,
+              currency,
+              unit,
+              priceLabel,
+              publisherName: req.user?.name || req.user?.email || 'Admin',
+            },
             product: { id: productId, name, sku, category, price, contactForPrice, currency, unit },
             title: `New Product: ${name}`,
             message: `${category} · ${priceLabel}`,

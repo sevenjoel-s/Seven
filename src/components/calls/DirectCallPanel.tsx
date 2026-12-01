@@ -90,7 +90,7 @@ export const DirectCallPanel: React.FC<DirectCallPanelProps> = ({
   useEffect(() => {
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = remoteStream;
-      remoteVideoRef.current.muted = speakerMuted;
+      remoteVideoRef.current.muted = true;
     }
     if (remoteAudioRef.current) {
       remoteAudioRef.current.srcObject = remoteStream;
@@ -189,6 +189,7 @@ export const DirectCallPanel: React.FC<DirectCallPanelProps> = ({
               <video
                 ref={remoteVideoRef}
                 autoPlay
+                muted
                 playsInline
                 className="w-full h-full object-cover"
               />

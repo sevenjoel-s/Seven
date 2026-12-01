@@ -268,6 +268,24 @@ vi.mock('firebase/firestore', async (importOriginal) => {
             },
           ],
         });
+      } else if (target?.path === 'notifications') {
+        onNext({
+          docs: [
+            {
+              id: 'notif_msg_1',
+              data: () => ({
+                targetUid: 'cust_1',
+                type: 'message',
+                title: 'New message in Support — Selamawit',
+                body: 'Support Agent: Your order is ready.',
+                linkTab: 'support',
+                linkId: 'conv_support_1',
+                read: false,
+                createdAt: '2026-11-25T11:00:00.000Z',
+              }),
+            },
+          ],
+        });
       } else {
         onNext({
           docs: [],
@@ -713,6 +731,68 @@ describe('Comprehensive End-to-End Functional Tests — Admin, Customer, Employe
     fireEvent.click(videoButtons[videoButtons.length - 1]);
     expect(startCallMock).toHaveBeenCalledWith(
       expect.objectContaining({ callType: 'video', targetQueue: true })
+    );
+
+    // Unread message badge appears in CustomerPortal sidebar and mobile nav from message notification
+    const msgButtons = screen.getAllByRole('button', { name: /Messages/i });
+    expect(msgButtons.some((b) => /1/.test(b.textContent || ''))).toBe(true);
+  });
+
+  it('shows full Customer Profile & Order History modal with direct Chat/Voice/Video actions in AdminDashboard', () => {
+    const onOpenDirectChat = vi.fn();
+    const customerUser = {
+      uid: 'cust_1',
+      email: 'buyer@client.et',
+      fullName: 'Selamawit',
+      phone: '+251911223344',
+      accountType: 'customer' as const,
+      role: 'customer' as const,
+      status: 'active' as const,
+      availability: 'available' as const,
+      createdAt: '2026-11-24T00:00:00.000Z',
+      updatedAt: '2026-11-24T00:00:00.000Z',
+    };
+    const sampleOrders = [
+      {
+        id: 'ord_cust_1',
+        orderNumber: 'ORD-2026-099',
+        invoiceNumber: 'INV-2026-099',
+        customerUid: 'cust_1',
+        customerName: 'Selamawit',
+        items: [{ productId: 'prod_fixed', name: 'Steel Pallet', sku: 'IND-100', quantity: 2, unitPrice: 4200 }],
+        total: 8400,
+        currency: 'ETB',
+        status: 'processing' as const,
+        shippingAddress: 'Bole Road, Addis Ababa',
+        deliveryCity: 'Addis Ababa',
+        isDemo: false,
+        createdAt: '2026-11-25T10:00:00.000Z',
+        updatedAt: '2026-11-25T10:00:00.000Z',
+      },
+    ];
+
+    render(
+      React.createElement(AdminDashboard, {
+        users: [customerUser],
+        departments: [],
+        products: sampleProducts,
+        orders: sampleOrders,
+        feedback: [],
+        transactions: [],
+        onOpenDirectChat,
+      })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Customers$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Orders$/i }));
+
+    expect(screen.getByText(/ORD-2026-099/i)).toBeInTheDocument();
+    expect(screen.getByText(/Total Spend:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bole Road, Addis Ababa/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Voice Call/i }));
+    expect(startCallMock).toHaveBeenCalledWith(
+      expect.objectContaining({ targetUid: 'cust_1', targetName: 'Selamawit', callType: 'audio' })
     );
   });
 });
