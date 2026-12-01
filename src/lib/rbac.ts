@@ -13,7 +13,9 @@ export type ModuleName =
   | 'admin'
   | 'hr'
   | 'security'
-  | 'reports';
+  | 'reports'
+  | 'email'
+  | 'downloads';
 
 export type PermissionAction =
   | 'view'
@@ -30,6 +32,7 @@ export const ROLE_LABELS: Record<RoleKey, string> = {
   company_admin: 'Company Administrator',
   it_admin: 'IT Administrator',
   hr_manager: 'HR Manager',
+  email_admin: 'Email Administrator',
   department_manager: 'Department Manager',
   meeting_admin: 'Meeting Administrator',
   meeting_organizer: 'Meeting Organizer',
@@ -45,47 +48,52 @@ export const ROLE_MATRIX: Record<RoleKey, string[]> = {
   company_admin: [
     'messaging:*', 'meetings:*', 'scheduling:*', 'directory:*',
     'support_desk:*', 'products:*', 'orders:*', 'finance:*', 'admin:*',
-    'hr:*', 'security:view', 'reports:*',
+    'hr:*', 'security:view', 'reports:*', 'email:*', 'downloads:*',
   ],
   it_admin: [
     'messaging:*', 'meetings:*', 'scheduling:*', 'directory:view',
-    'admin:view', 'admin:manage', 'security:*', 'reports:*',
+    'admin:view', 'admin:manage', 'security:*', 'reports:*', 'email:view', 'downloads:*',
   ],
   hr_manager: [
     'messaging:*', 'meetings:*', 'scheduling:*', 'directory:*',
-    'hr:*', 'admin:view', 'admin:approve', 'reports:view', 'reports:export',
+    'hr:*', 'admin:view', 'admin:approve', 'reports:view', 'reports:export', 'downloads:view',
+  ],
+  email_admin: [
+    'messaging:view', 'messaging:create', 'directory:view',
+    'admin:view', 'email:*', 'reports:view', 'reports:export', 'downloads:view',
   ],
   department_manager: [
     'messaging:*', 'meetings:*', 'scheduling:*', 'directory:view',
     'support_desk:view', 'products:view', 'orders:view', 'finance:view', 'reports:view', 'reports:export',
+    'email:view', 'downloads:view',
   ],
   meeting_admin: [
     'messaging:view', 'messaging:create', 'meetings:*', 'scheduling:*',
-    'directory:view', 'reports:view', 'reports:export',
+    'directory:view', 'reports:view', 'reports:export', 'downloads:view',
   ],
   meeting_organizer: [
     'messaging:view', 'messaging:create', 'meetings:view', 'meetings:create', 'meetings:edit', 'meetings:share',
-    'scheduling:view', 'scheduling:create', 'scheduling:edit', 'scheduling:share', 'directory:view',
+    'scheduling:view', 'scheduling:create', 'scheduling:edit', 'scheduling:share', 'directory:view', 'downloads:view',
   ],
   meeting_moderator: [
     'messaging:view', 'messaging:create', 'meetings:view', 'meetings:manage', 'meetings:share',
-    'scheduling:view', 'directory:view',
+    'scheduling:view', 'directory:view', 'downloads:view',
   ],
   employee: [
     'messaging:view', 'messaging:create', 'messaging:edit', 'messaging:share',
     'meetings:view', 'meetings:create', 'meetings:share',
-    'scheduling:view', 'scheduling:create', 'directory:view',
+    'scheduling:view', 'scheduling:create', 'directory:view', 'downloads:view',
   ],
   support_agent: [
     'messaging:view', 'messaging:create', 'meetings:view', 'meetings:create',
     'scheduling:view', 'directory:view', 'support_desk:*', 'orders:view', 'orders:edit', 'orders:approve',
-    'finance:view', 'finance:create', 'products:view',
+    'finance:view', 'finance:create', 'products:view', 'email:view', 'email:create', 'downloads:view',
   ],
   customer: [
-    'customer_portal:*', 'orders:view', 'orders:create', 'finance:view', 'products:view',
+    'customer_portal:*', 'orders:view', 'orders:create', 'finance:view', 'products:view', 'downloads:view',
   ],
   external_guest: [
-    'meetings:view',
+    'meetings:view', 'downloads:view',
   ],
 };
 
@@ -100,7 +108,7 @@ export function hasPermission(
 
   // Enforce strict isolation: customers can never access internal modules
   if (user.accountType === 'customer') {
-    const allowedCustomerModules: ModuleName[] = ['customer_portal', 'orders', 'finance', 'products', 'meetings'];
+    const allowedCustomerModules: ModuleName[] = ['customer_portal', 'orders', 'finance', 'products', 'meetings', 'downloads'];
     if (!allowedCustomerModules.includes(module)) return false;
   }
 
@@ -114,5 +122,11 @@ export function hasPermission(
 }
 
 export function isAdminRole(role?: RoleKey): boolean {
-  return role === 'super_admin' || role === 'company_admin' || role === 'it_admin' || role === 'hr_manager';
+  return (
+    role === 'super_admin' ||
+    role === 'company_admin' ||
+    role === 'it_admin' ||
+    role === 'hr_manager' ||
+    role === 'email_admin'
+  );
 }

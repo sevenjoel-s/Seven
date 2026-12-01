@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   Building2,
+  Download,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -40,15 +41,16 @@ import {
 import { AdminDashboard } from '../admin/AdminDashboard';
 import { DirectCallPanel } from '../calls/DirectCallPanel';
 import { MessagingCenter } from '../chat/MessagingCenter';
+import { DownloadCenter } from '../downloads/DownloadCenter';
 import { MeetingsHub } from '../meetings/MeetingsHub';
 import { ReportsAnalytics } from '../reports/ReportsAnalytics';
 import { PWAInstallButton } from '../shared/PWAComponents';
 import { SyncAndSecurityCenter } from '../shared/SyncAndSecurityCenter';
 
-type WorkspaceTab = 'overview' | 'messages' | 'calls' | 'meetings' | 'directory' | 'reports' | 'admin' | 'settings';
+type WorkspaceTab = 'overview' | 'messages' | 'calls' | 'meetings' | 'directory' | 'reports' | 'admin' | 'downloads' | 'settings';
 
 export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = ({ initialJoinCode }) => {
-  const { profile, updateAvailability, logout } = useAuth();
+  const { profile, getToken, updateAvailability, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { connected: wsConnected, onlineUsers, subscribe: wsSubscribe } = useWebSocket();
   const { phase: directCallPhase, startCall: startDirectCall } = useDirectCall();
@@ -137,7 +139,27 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
       unsubs.push(
         onSnapshot(
           collection(db, 'users'),
-          (snap) => setAllUsers(snap.docs.map((d) => d.data() as UserAccount)),
+          (snap) => {
+            const list = snap.docs.map((d) => d.data() as UserAccount);
+            setAllUsers(list);
+            if (profile.role === 'super_admin' && list.length > 0) {
+              getToken()
+                .then((token) => {
+                  if (!token) return;
+                  fetch('/api/admin/sync-staff-roles', {
+                    method: 'POST',
+                    headers: {
+                      Authorization: `Bearer ${token}`,
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                      users: list.map((u) => ({ uid: u.uid, email: u.email, role: u.role, status: u.status })),
+                    }),
+                  }).catch(() => {});
+                })
+                .catch(() => {});
+            }
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'users')
         )
       );
@@ -350,6 +372,7 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
     { id: 'directory', label: 'Employee Directory', shortLabel: 'Team', Icon: Users },
     ...(canReports ? [{ id: 'reports' as const, label: 'Reports & Analytics', shortLabel: 'Reports', Icon: BarChart3 }] : []),
     ...(canAdmin ? [{ id: 'admin' as const, label: 'Administration', shortLabel: 'Admin', Icon: Shield }] : []),
+    { id: 'downloads', label: 'Download App', shortLabel: 'Apps', Icon: Download },
     { id: 'settings', label: 'Sync & Security', shortLabel: 'Security', Icon: Settings },
   ];
 
@@ -856,6 +879,7 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
             />
           )}
 
+          {tab === 'downloads' && <DownloadCenter embedded />}
           {tab === 'settings' && <SyncAndSecurityCenter />}
         </main>
 

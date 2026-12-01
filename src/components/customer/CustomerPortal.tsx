@@ -5,6 +5,7 @@ import {
   Bell,
   CheckCircle2,
   ClipboardList,
+  Download,
   Eye,
   Grid,
   HelpCircle,
@@ -61,6 +62,7 @@ import { DocumentPreviewModal } from '../shared/DocumentPreviewModal';
 import { PWAInstallButton } from '../shared/PWAComponents';
 import { SearchFilterSortBar } from '../shared/SearchFilterSortBar';
 import { SyncAndSecurityCenter } from '../shared/SyncAndSecurityCenter';
+import { DownloadCenter } from '../downloads/DownloadCenter';
 import { OrderTracking } from './OrderTracking';
 import { ProductDetailModal } from './ProductDetailModal';
 
@@ -77,12 +79,13 @@ type CustomerTab =
   | 'notifications'
   | 'profile'
   | 'support'
+  | 'downloads'
   | 'community'
   | 'meetings'
   | 'security';
 
 export const CustomerPortal: React.FC = () => {
-  const { profile, logout } = useAuth();
+  const { firebaseUser, profile, getToken, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { connected: wsConnected, subscribe: wsSubscribe } = useWebSocket();
   const { phase: callPhase, startCall } = useDirectCall();
@@ -155,6 +158,10 @@ export const CustomerPortal: React.FC = () => {
   const [profName, setProfName] = useState(profile?.fullName || '');
   const [profPhone, setProfPhone] = useState(profile?.phone || '');
   const [profAvail, setProfAvail] = useState<AvailabilityStatus>(profile?.availability || 'available');
+  const [marketingOptIn, setMarketingOptIn] = useState(true);
+  const [savingEmailPref, setSavingEmailPref] = useState(false);
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [changingEmail, setChangingEmail] = useState(false);
   const [addrLabel, setAddrLabel] = useState('Office / Warehouse');
   const [addrRecipient, setAddrRecipient] = useState(profile?.fullName || '');
   const [addrPhone, setAddrPhone] = useState(profile?.phone || '');
@@ -190,6 +197,20 @@ export const CustomerPortal: React.FC = () => {
       if (!customerPhone && profile.phone) setCustomerPhone(profile.phone);
       if (!addrRecipient) setAddrRecipient(profile.fullName || '');
       if (!addrPhone && profile.phone) setAddrPhone(profile.phone);
+      getToken()
+        .then((token) => {
+          if (!token) return null;
+          return fetch('/api/email/preferences', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        })
+        .then((r) => (r && r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && typeof data.optedIn === 'boolean') {
+            setMarketingOptIn(data.optedIn);
+          }
+        })
+        .catch(() => {});
     }
   }, [profile?.uid, profile?.fullName, profile?.phone]);
 
@@ -570,6 +591,30 @@ export const CustomerPortal: React.FC = () => {
       setTrackedOrderId(res.orderId);
       setNotice(`Order ${res.orderNumber} submitted cleanly! Invoice ${res.invoiceNumber} is ready.`);
       setTab('orders');
+      // Best-effort transactional order confirmation & invoice email dispatch
+      getToken()
+        .then((token) => {
+          if (!token || !profile.email) return;
+          fetch('/api/email/send-transactional', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              templateKey: 'order_confirmation',
+              to: profile.email,
+              variables: {
+                user_name: profile.fullName,
+                order_number: res.orderNumber,
+                invoice_number: res.invoiceNumber,
+                payment_amount: cartSubtotal.toFixed(2),
+                currency,
+              },
+            }),
+          }).catch(() => {});
+        })
+        .catch(() => {});
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to submit order.');
     } finally {
@@ -693,6 +738,7 @@ export const CustomerPortal: React.FC = () => {
     { id: 'notifications', label: 'Notifications', shortLabel: 'Alerts', Icon: Bell, badge: unreadCount || undefined },
     { id: 'profile', label: 'My Profile', shortLabel: 'Profile', Icon: User },
     { id: 'support', label: 'Help and Support', shortLabel: 'Support', Icon: HelpCircle },
+    { id: 'downloads', label: 'Download App', shortLabel: 'Apps', Icon: Download },
     { id: 'community', label: 'Customer Community', shortLabel: 'Community', Icon: Users },
     { id: 'meetings', label: 'Invited Meetings', shortLabel: 'Meetings', Icon: ClipboardList },
     { id: 'security', label: 'Sync & Security', shortLabel: 'Security', Icon: Shield },
@@ -2010,54 +2056,167 @@ export const CustomerPortal: React.FC = () => {
           {/* 11. MY PROFILE & SAVED DELIVERY ADDRESSES */}
           {tab === 'profile' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <form onSubmit={handleSaveProfile} className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 h-fit">
-                <h2 className="text-base font-bold text-[#15243A] dark:text-slate-100">My Customer Profile</h2>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    disabled
-                    value={profile?.email || ''}
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs opacity-75"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">Full Name / Company Contact *</label>
-                  <input
-                    type="text"
-                    required
-                    value={profName}
-                    onChange={(e) => setProfName(e.target.value)}
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">Phone Number</label>
-                  <input
-                    type="tel"
-                    value={profPhone}
-                    onChange={(e) => setProfPhone(e.target.value)}
-                    placeholder="+251 9..."
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">Call & Chat Availability</label>
-                  <select
-                    value={profAvail}
-                    onChange={(e) => setProfAvail(e.target.value as AvailabilityStatus)}
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
+              <div className="lg:col-span-5 space-y-4">
+                <form onSubmit={handleSaveProfile} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 h-fit">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-[#15243A] dark:text-slate-100">My Customer Profile</h2>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                        firebaseUser?.emailVerified
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3 h-3" />
+                      {firebaseUser?.emailVerified ? 'Email Verified' : 'Pending Verification'}
+                    </span>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      disabled
+                      value={profile?.email || ''}
+                      className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs opacity-75"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Full Name / Company Contact *</label>
+                    <input
+                      type="text"
+                      required
+                      value={profName}
+                      onChange={(e) => setProfName(e.target.value)}
+                      className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Phone Number</label>
+                    <input
+                      type="tel"
+                      value={profPhone}
+                      onChange={(e) => setProfPhone(e.target.value)}
+                      placeholder="+251 9..."
+                      className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">Call & Chat Availability</label>
+                    <select
+                      value={profAvail}
+                      onChange={(e) => setProfAvail(e.target.value as AvailabilityStatus)}
+                      className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
+                    >
+                      <option value="available">Available</option>
+                      <option value="busy">Busy</option>
+                      <option value="away">Away</option>
+                      <option value="dnd">Do Not Disturb</option>
+                    </select>
+                  </div>
+                  <button type="submit" className="w-full min-h-[42px] rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white text-xs font-semibold">
+                    Save Profile Changes
+                  </button>
+                </form>
+
+                {/* Email Marketing Preferences & Change Email Re-Verify */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 text-xs">
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-bold text-[#15243A] dark:text-slate-100">Email & Notification Preferences</h3>
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={savingEmailPref}
+                        checked={marketingOptIn}
+                        onChange={async (e) => {
+                          const nextVal = e.target.checked;
+                          setSavingEmailPref(true);
+                          try {
+                            const token = await getToken();
+                            if (!token) throw new Error('Authentication unavailable.');
+                            const resp = await fetch('/api/email/preferences', {
+                              method: 'POST',
+                              headers: {
+                                Authorization: `Bearer ${token}`,
+                                'Content-Type': 'application/json',
+                              },
+                              body: JSON.stringify({ optedIn: nextVal }),
+                            });
+                            if (!resp.ok) throw new Error('Could not update email preferences.');
+                            setMarketingOptIn(nextVal);
+                            setNotice(
+                              nextVal
+                                ? 'Subscribed to 7Sunday Ethiopia new product & promotional emails.'
+                                : 'Unsubscribed from promotional emails (transactional order & security emails remain active).'
+                            );
+                          } catch (err) {
+                            setFormError(err instanceof Error ? err.message : 'Unable to update email preference.');
+                          } finally {
+                            setSavingEmailPref(false);
+                          }
+                        }}
+                        className="mt-0.5"
+                      />
+                      <span className="text-slate-600 dark:text-slate-300">
+                        Receive new product announcements, catalog updates, and promotional offers by email.
+                      </span>
+                    </label>
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!newEmailInput.trim()) return;
+                      setChangingEmail(true);
+                      setFormError(null);
+                      try {
+                        const token = await getToken();
+                        if (!token) throw new Error('Authentication unavailable.');
+                        const resp = await fetch('/api/email/change-request', {
+                          method: 'POST',
+                          headers: {
+                            Authorization: `Bearer ${token}`,
+                            'Content-Type': 'application/json',
+                          },
+                          body: JSON.stringify({
+                            newEmail: newEmailInput.trim(),
+                            fullName: profile?.fullName || '',
+                          }),
+                        });
+                        const data = await resp.json().catch(() => ({}));
+                        if (!resp.ok) throw new Error(data.message || data.error || 'Could not request email change.');
+                        setNewEmailInput('');
+                        setNotice(data.message || 'Verification link sent to your new email address.');
+                      } catch (err) {
+                        setFormError(err instanceof Error ? err.message : 'Unable to initiate email change.');
+                      } finally {
+                        setChangingEmail(false);
+                      }
+                    }}
+                    className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2"
                   >
-                    <option value="available">Available</option>
-                    <option value="busy">Busy</option>
-                    <option value="away">Away</option>
-                    <option value="dnd">Do Not Disturb</option>
-                  </select>
+                    <label className="block font-semibold text-[#15243A] dark:text-slate-200">
+                      Change Email & Re-Verify
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="email"
+                        required
+                        value={newEmailInput}
+                        onChange={(e) => setNewEmailInput(e.target.value)}
+                        placeholder="new-address@company.com"
+                        className="flex-1 min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3"
+                      />
+                      <button
+                        type="submit"
+                        disabled={changingEmail}
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#082B59] hover:bg-[#1178B9] disabled:opacity-50 text-white font-semibold shrink-0"
+                      >
+                        {changingEmail ? 'Sending...' : 'Send Verify Link'}
+                      </button>
+                    </div>
+                  </form>
                 </div>
-                <button type="submit" className="w-full min-h-[42px] rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white text-xs font-semibold">
-                  Save Profile Changes
-                </button>
-              </form>
+              </div>
 
               <div className="lg:col-span-7 space-y-4">
                 <form onSubmit={handleAddDeliveryAddress} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
@@ -2220,6 +2379,7 @@ export const CustomerPortal: React.FC = () => {
               setActiveMeeting={setActiveMeeting}
             />
           )}
+          {tab === 'downloads' && <DownloadCenter embedded />}
           {tab === 'security' && <SyncAndSecurityCenter />}
         </main>
 

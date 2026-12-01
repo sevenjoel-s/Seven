@@ -52,9 +52,10 @@ describe('Unit Tests — RBAC, Device Detection & Domain Rules', () => {
     expect(hasPermission(agent, 'admin', 'delete')).toBe(false);
   });
 
-  it('covers all 12 roles cleanly in ROLE_MATRIX and ROLE_LABELS', () => {
+  it('covers all 13 roles cleanly in ROLE_MATRIX and ROLE_LABELS', () => {
     const keys = Object.keys(ROLE_MATRIX);
-    expect(keys).toHaveLength(12);
+    expect(keys).toHaveLength(13);
+    expect(keys).toContain('email_admin');
     keys.forEach((k) => {
       expect(ROLE_LABELS[k as keyof typeof ROLE_LABELS]).toBeTruthy();
       expect(ROLE_MATRIX[k as keyof typeof ROLE_MATRIX].length).toBeGreaterThan(0);

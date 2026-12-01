@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Building2,
   CheckCircle2,
+  Download,
   KeyRound,
   Lock,
   LogOut,
@@ -21,9 +22,15 @@ import { PWAInstallButton } from '../shared/PWAComponents';
 
 interface PortalGatewayProps {
   onGuestJoinCode: (code: string, passcode: string) => void;
+  onOpenDownloads?: () => void;
+  onClearEmailAction?: () => void;
 }
 
-export const PortalGateway: React.FC<PortalGatewayProps> = ({ onGuestJoinCode }) => {
+export const PortalGateway: React.FC<PortalGatewayProps> = ({
+  onGuestJoinCode,
+  onOpenDownloads,
+  onClearEmailAction,
+}) => {
   const {
     firebaseUser,
     profile,
@@ -48,6 +55,91 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({ onGuestJoinCode })
   const [meetingPasscode, setMeetingPasscode] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  const [emailActionResult, setEmailActionResult] = useState<{
+    kind: 'verify' | 'reset' | 'unsubscribe';
+    ok: boolean;
+    title: string;
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setCooldownSeconds((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verifyEmailToken');
+    const resetToken = params.get('resetToken');
+    const unsubEmail = params.get('unsubscribe');
+
+    if (verifyToken) {
+      fetch('/api/email/verification/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: verifyToken }),
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          setEmailActionResult({
+            kind: 'verify',
+            ok: Boolean(data.verified),
+            title: data.verified ? 'Email Address Verified' : 'Verification Link Invalid or Expired',
+            message: data.message || 'Verification processed.',
+          });
+        })
+        .catch(() => {
+          setEmailActionResult({
+            kind: 'verify',
+            ok: false,
+            title: 'Verification Error',
+            message: 'Could not reach verification server. Please try again.',
+          });
+        });
+    } else if (resetToken) {
+      fetch('/api/email/password-reset/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: resetToken }),
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          setEmailActionResult({
+            kind: 'reset',
+            ok: Boolean(data.valid),
+            title: data.valid ? 'Password Reset Token Verified' : 'Reset Link Expired or Used',
+            message: data.valid
+              ? `Reset authorized for ${data.email}. Follow the Firebase reset link in your inbox or sign in with your updated password.`
+              : data.message || 'Reset token invalid.',
+          });
+        })
+        .catch(() => {});
+    } else if (unsubEmail) {
+      fetch('/api/email/unsubscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: unsubEmail }),
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          setEmailActionResult({
+            kind: 'unsubscribe',
+            ok: Boolean(data.unsubscribed),
+            title: 'Email Preferences Updated',
+            message: data.unsubscribed
+              ? `${unsubEmail} has been unsubscribed from 7Sunday Ethiopia promotional emails.`
+              : 'Unable to update email preferences.',
+          });
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   const handlePortalSwitch = (intent: PortalIntent) => {
     setActivePortal(intent);
@@ -75,7 +167,7 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({ onGuestJoinCode })
     try {
       if (authMode === 'reset') {
         await requestPasswordReset(email);
-        setNotice('Password reset email dispatched. Check your inbox.');
+        setNotice('If an account exists for that email address, a password reset link has been sent.');
       } else if (authMode === 'register') {
         await registerWithEmail({
           intent: activePortal,
@@ -84,7 +176,8 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({ onGuestJoinCode })
           password,
           phone: activePortal === 'customer' ? phone : undefined,
         });
-        setNotice('Account created. Please check your inbox and verify your email before signing in.');
+        setCooldownSeconds(60);
+        setNotice('Account created. Check your inbox and verify your email before entering the workspace.');
       } else {
         await signInWithEmail(email, password, activePortal);
       }
@@ -111,6 +204,31 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({ onGuestJoinCode })
     }
   };
 
+  if (emailActionResult) {
+    return (
+      <div className="min-h-screen bg-[#F5F8FC] dark:bg-slate-950 flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-md w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-5 shadow-sm">
+          <div className="flex items-center gap-3">
+            <CheckCircle2 className={`w-6 h-6 ${emailActionResult.ok ? 'text-emerald-600' : 'text-amber-600'}`} />
+            <h2 className="text-lg font-bold text-[#15243A] dark:text-slate-100">{emailActionResult.title}</h2>
+          </div>
+          <p className="text-sm text-[#293858] dark:text-slate-300 leading-relaxed">{emailActionResult.message}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setEmailActionResult(null);
+              if (onClearEmailAction) onClearEmailAction();
+              else window.history.replaceState({}, '', '/');
+            }}
+            className="w-full min-h-[44px] rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white text-sm font-semibold"
+          >
+            Continue to 7Sunday Ethiopia
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (firebaseUser && profile) {
     if (!firebaseUser.emailVerified) {
       return (
@@ -122,18 +240,20 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({ onGuestJoinCode })
             </div>
             <p className="text-sm text-[#293858] dark:text-slate-300 leading-relaxed">
               We sent a verification link to <strong className="text-[#082B59] dark:text-white">{firebaseUser.email}</strong>.
-              Please confirm your email to unlock your 7Sunday Meet workspace.
+              Please confirm your email (expires in 30 minutes) to unlock your 7Sunday Ethiopia workspace.
             </p>
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
+                disabled={cooldownSeconds > 0}
                 onClick={async () => {
-                  await resendVerificationEmail();
-                  setNotice('Verification link resent.');
+                  const res = await resendVerificationEmail();
+                  setCooldownSeconds(res.cooldownRemainingSeconds || 60);
+                  setNotice(res.message || 'Verification link resent.');
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white text-sm font-medium"
+                className="min-h-[44px] px-4 py-2 rounded-lg bg-[#1178B9] hover:bg-[#0D6096] disabled:opacity-50 text-white text-sm font-medium"
               >
-                Resend Verification Email
+                {cooldownSeconds > 0 ? `Resend Available in ${cooldownSeconds}s` : 'Resend Verification Email'}
               </button>
               <button
                 type="button"
@@ -238,9 +358,29 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({ onGuestJoinCode })
             <a href="#capabilities" className="hover:text-[#087CEB] transition-colors whitespace-nowrap shrink-0">
               Capabilities
             </a>
+            {onOpenDownloads && (
+              <button
+                type="button"
+                onClick={onOpenDownloads}
+                className="inline-flex items-center gap-1 text-[#1178B9] hover:text-[#087CEB] font-semibold transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download App
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {onOpenDownloads && (
+              <button
+                type="button"
+                onClick={onOpenDownloads}
+                className="md:hidden min-h-[40px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EAF4FF] text-[#082B59] text-xs font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Apps
+              </button>
+            )}
             <PWAInstallButton compact />
             <button
               type="button"
@@ -599,7 +739,18 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({ onGuestJoinCode })
             />
             <span>© {new Date().getFullYear()} Seven Sunday Ethiopia · 7Sunday Meet</span>
           </div>
-          <span>Encrypted Workspace · RBAC & Audit Trail · Android, iOS, Tablet & Desktop PWA</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <span>Encrypted Workspace · RBAC & Audit Trail · Android, iOS, Tablet & Desktop PWA</span>
+            {onOpenDownloads && (
+              <button
+                type="button"
+                onClick={onOpenDownloads}
+                className="underline font-semibold text-white hover:text-[#EAF4FF]"
+              >
+                Multi-Device Download Center
+              </button>
+            )}
+          </div>
         </div>
       </footer>
     </div>

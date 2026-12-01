@@ -11,7 +11,7 @@
         "phone": { "type": "string", "maxLength": 40 },
         "photoUrl": { "type": "string", "maxLength": 500 },
         "accountType": { "type": "string", "enum": ["employee", "customer", "external_guest"] },
-        "role": { "type": "string", "enum": ["super_admin", "company_admin", "it_admin", "hr_manager", "department_manager", "meeting_admin", "meeting_organizer", "meeting_moderator", "employee", "support_agent", "customer", "external_guest"] },
+        "role": { "type": "string", "enum": ["super_admin", "company_admin", "it_admin", "hr_manager", "email_admin", "department_manager", "meeting_admin", "meeting_organizer", "meeting_moderator", "employee", "support_agent", "customer", "external_guest"] },
         "status": { "type": "string", "enum": ["active", "pending_approval", "suspended", "deactivated", "blocked"] },
         "departmentId": { "type": "string", "maxLength": 128 },
         "departmentName": { "type": "string", "maxLength": 120 },
@@ -482,6 +482,97 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["reporterUid", "targetUid", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "EmailTemplate": {
+      "title": "EmailTemplate",
+      "description": "Reusable responsive HTML email template with dynamic placeholders.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["transactional", "security", "billing", "marketing", "system"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "htmlBody": { "type": "string", "maxLength": 40000 },
+        "textBody": { "type": "string", "maxLength": 16000 },
+        "requiredPlaceholders": { "type": "array", "maxLength": 20 },
+        "isSystem": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "name", "category", "subject", "htmlBody", "textBody", "isSystem", "active", "createdAt", "updatedAt"]
+    },
+    "EmailCampaign": {
+      "title": "EmailCampaign",
+      "description": "Scheduled or dispatched bulk email campaign.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "htmlBody": { "type": "string", "maxLength": 40000 },
+        "textBody": { "type": "string", "maxLength": 16000 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "group": { "type": "string", "enum": ["all", "verified", "customers", "employees", "custom"] },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "sending", "paused", "completed", "failed"] },
+        "scheduledFor": { "type": "string", "maxLength": 64 },
+        "totalRecipients": { "type": "number" },
+        "sentCount": { "type": "number" },
+        "deliveredCount": { "type": "number" },
+        "openedCount": { "type": "number" },
+        "bouncedCount": { "type": "number" },
+        "failedCount": { "type": "number" },
+        "unsubscribedCount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "subject", "htmlBody", "textBody", "group", "status", "totalRecipients", "sentCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "EmailSubscriber": {
+      "title": "EmailSubscriber",
+      "description": "Email marketing subscription and opt-out preference.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "group": { "type": "string", "enum": ["customer", "employee", "external", "imported"] },
+        "optedIn": { "type": "boolean" },
+        "unsubscribedAt": { "type": "string", "format": "date-time" },
+        "source": { "type": "string", "enum": ["registration", "csv_import", "admin", "profile"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "fullName", "group", "optedIn", "source", "createdAt", "updatedAt"]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Published multi-device application installer or store listing.",
+      "type": "object",
+      "properties": {
+        "platform": { "type": "string", "enum": ["android_apk", "google_play", "ios_app_store", "ios_testflight", "windows_exe", "windows_msix", "macos_dmg", "macos_pkg", "linux_appimage", "linux_deb", "linux_rpm"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "releaseChannel": { "type": "string", "enum": ["stable", "beta"] },
+        "downloadUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "isUploadedFile": { "type": "boolean" },
+        "fileName": { "type": "string", "maxLength": 180 },
+        "fileSizeBytes": { "type": "number" },
+        "sha256": { "type": "string", "maxLength": 64 },
+        "minOsVersion": { "type": "string", "maxLength": 80 },
+        "changelog": { "type": "string", "maxLength": 2000 },
+        "releaseDate": { "type": "string", "maxLength": 64 },
+        "isLatest": { "type": "boolean" },
+        "isRecommended": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "downloadCount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platform", "title", "version", "releaseChannel", "downloadUrl", "isUploadedFile", "releaseDate", "isLatest", "isRecommended", "published", "downloadCount", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -584,6 +675,22 @@
     "/moderationReports/{reportId}": {
       "schema": { "$ref": "#/entities/ModerationReport" },
       "description": "Moderation and spam reports."
+    },
+    "/emailTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/EmailTemplate" },
+      "description": "Responsive branded email templates."
+    },
+    "/emailCampaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/EmailCampaign" },
+      "description": "Email marketing campaigns and batch reports."
+    },
+    "/emailSubscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/EmailSubscriber" },
+      "description": "Email marketing subscriber opt-in and unsubscribe records."
+    },
+    "/appReleases/{releaseId}": {
+      "schema": { "$ref": "#/entities/AppRelease" },
+      "description": "Multi-device app installers and official store links."
     }
   }
 }

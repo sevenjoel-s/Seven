@@ -20,6 +20,7 @@ import {
   Send,
   Shield,
   ShoppingCart,
+  Smartphone,
   Trash2,
   UserCheck,
   UserPlus,
@@ -74,6 +75,8 @@ import {
 import { DirectCallPanel } from '../calls/DirectCallPanel';
 import { DocumentPreviewModal } from '../shared/DocumentPreviewModal';
 import { SearchFilterSortBar } from '../shared/SearchFilterSortBar';
+import { AppDownloadsManager } from './AppDownloadsManager';
+import { EmailManagementPanel } from './EmailManagementPanel';
 
 interface AdminDashboardProps {
   users: UserAccount[];
@@ -101,7 +104,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const { profile, getToken, updateAvailability } = useAuth();
   const { phase: callPhase, startCall } = useDirectCall();
   const [tab, setTab] = useState<
-    'users' | 'customers' | 'departments' | 'roles' | 'catalog' | 'orders' | 'calls' | 'finance' | 'security'
+    'users' | 'customers' | 'departments' | 'roles' | 'catalog' | 'orders' | 'calls' | 'finance' | 'email' | 'downloads' | 'security'
   >('users');
   const [confirmPurgeUsers, setConfirmPurgeUsers] = useState(false);
   const [purgingUsers, setPurgingUsers] = useState(false);
@@ -433,6 +436,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (nextStatus === 'active' && ['support_agent', 'company_admin', 'super_admin', 'department_manager'].includes(nextRole)) {
       const updatedList = users.map((u) => (u.uid === target.uid ? { ...u, role: nextRole, status: nextStatus } : u));
       await syncSupportRoutingDirectory(updatedList).catch(() => {});
+    }
+
+    if (profile.role === 'super_admin') {
+      const updatedList = users.map((u) => (u.uid === target.uid ? { ...u, role: nextRole, status: nextStatus } : u));
+      getToken()
+        .then((token) => {
+          if (!token) return;
+          fetch('/api/admin/sync-staff-roles', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              users: updatedList.map((u) => ({ uid: u.uid, email: u.email, role: u.role, status: u.status })),
+            }),
+          }).catch(() => {});
+        })
+        .catch(() => {});
     }
 
     await logAuditEvent(profile, auditAction, 'user', target.uid, `Updated ${target.email}: ${JSON.stringify(patch)}`, 'warning');
@@ -850,6 +872,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             { id: 'finance', label: 'Financial Ledger', Icon: Banknote },
             { id: 'departments', label: 'Departments', Icon: Building2 },
             { id: 'roles', label: 'RBAC Roles', Icon: Shield },
+            { id: 'email', label: 'Email Management', Icon: Mail },
+            { id: 'downloads', label: 'App & Downloads', Icon: Smartphone },
             { id: 'security', label: 'Audit, Backup & Demo', Icon: Database },
           ] as const
         ).map(({ id, label, Icon }) => (
@@ -1983,9 +2007,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         value={o.status}
                         onChange={async (e) => {
                           if (!profile) return;
+                          const nextStatus = e.target.value as CustomerOrder['status'];
                           try {
-                            await processOrderStatusWithAudit(profile, o, e.target.value as CustomerOrder['status']);
-                            setNotice(`Order ${o.orderNumber} updated to ${ORDER_STATUS_LABELS[e.target.value as CustomerOrder['status']]}.`);
+                            await processOrderStatusWithAudit(profile, o, nextStatus);
+                            setNotice(`Order ${o.orderNumber} updated to ${ORDER_STATUS_LABELS[nextStatus]}.`);
+                            if ((nextStatus === 'confirmed' || nextStatus === 'cancelled') && o.customerEmail) {
+                              getToken()
+                                .then((token) => {
+                                  if (!token) return;
+                                  fetch('/api/email/send-transactional', {
+                                    method: 'POST',
+                                    headers: {
+                                      Authorization: `Bearer ${token}`,
+                                      'Content-Type': 'application/json',
+                                    },
+                                    body: JSON.stringify({
+                                      templateKey: nextStatus === 'cancelled' ? 'refund_notification' : 'invoice_email',
+                                      to: o.customerEmail,
+                                      variables: {
+                                        user_name: o.customerName,
+                                        order_number: o.orderNumber,
+                                        invoice_number: o.invoiceNumber,
+                                        payment_amount: o.total.toFixed(2),
+                                        currency: o.currency,
+                                      },
+                                    }),
+                                  }).catch(() => {});
+                                })
+                                .catch(() => {});
+                            }
                           } catch (err) {
                             showError(err);
                           }
@@ -2445,6 +2495,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {tab === 'email' && <EmailManagementPanel users={users} />}
+
+      {tab === 'downloads' && <AppDownloadsManager />}
 
       {/* 7. SECURITY AUDIT, MODERATION, INTEGRATIONS & OPTIONAL DEMO DATA */}
       {tab === 'security' && (

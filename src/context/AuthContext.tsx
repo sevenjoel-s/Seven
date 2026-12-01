@@ -45,7 +45,8 @@ interface AuthContextValue {
   signInWithGoogle: (intent: PortalIntent) => Promise<void>;
   signInWithEmail: (email: string, password: string, intent: PortalIntent) => Promise<void>;
   registerWithEmail: (opts: RegisterOptions) => Promise<void>;
-  resendVerificationEmail: () => Promise<void>;
+  resendVerificationEmail: () => Promise<{ cooldownRemainingSeconds?: number; message?: string }>;
+  triggerBrandedVerification: () => Promise<{ sent: boolean; message: string; cooldownRemainingSeconds?: number }>;
   requestPasswordReset: (email: string) => Promise<void>;
   updateAvailability: (availability: AvailabilityStatus) => Promise<void>;
   logout: () => Promise<void>;
@@ -275,6 +276,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const triggerBrandedVerification = async (): Promise<{
+    sent: boolean;
+    message: string;
+    cooldownRemainingSeconds?: number;
+  }> => {
+    const user = auth.currentUser;
+    if (!user) return { sent: false, message: 'No signed-in user session.' };
+    try {
+      const token = await user.getIdToken();
+      const resp = await fetch('/api/email/verification/send', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: user.email || '',
+          fullName: user.displayName || pendingFullNameRef.current || '',
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 429) {
+        return {
+          sent: false,
+          cooldownRemainingSeconds: data.cooldownRemainingSeconds,
+          message: data.message || data.error || 'Please wait before requesting another email.',
+        };
+      }
+      return {
+        sent: Boolean(data.sent),
+        cooldownRemainingSeconds: data.cooldownRemainingSeconds,
+        message: data.message || 'Verification email dispatched.',
+      };
+    } catch {
+      return { sent: false, message: 'Firebase verification email active.' };
+    }
+  };
+
   const registerWithEmail = async (opts: RegisterOptions) => {
     setAuthError(null);
     updateIntent(opts.intent);
@@ -284,6 +323,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cred = await createUserWithEmailAndPassword(auth, opts.email.trim(), opts.password);
       await updateProfile(cred.user, { displayName: opts.fullName.trim() });
       await sendEmailVerification(cred.user);
+      // Best-effort branded verification + subscriber tracking
+      await triggerBrandedVerification().catch(() => {});
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Registration failed.';
       if (msg.includes('operation-not-allowed')) {
@@ -297,14 +338,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const resendVerificationEmail = async () => {
-    if (!auth.currentUser) return;
+  const resendVerificationEmail = async (): Promise<{ cooldownRemainingSeconds?: number; message?: string }> => {
+    if (!auth.currentUser) return {};
+    const branded = await triggerBrandedVerification().catch(() => ({
+      sent: false,
+      message: '',
+      cooldownRemainingSeconds: undefined,
+    }));
+    if (branded.cooldownRemainingSeconds) {
+      return branded;
+    }
     await sendEmailVerification(auth.currentUser);
+    return { message: branded.sent ? branded.message : 'Verification link resent to your inbox.' };
   };
 
   const requestPasswordReset = async (email: string) => {
     setAuthError(null);
-    await sendPasswordResetEmail(auth, email.trim());
+    const clean = email.trim();
+    await sendPasswordResetEmail(auth, clean).catch(() => {});
+    await fetch('/api/email/password-reset/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: clean }),
+    }).catch(() => {});
   };
 
   const updateAvailability = async (availability: AvailabilityStatus) => {
@@ -374,6 +430,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithEmail,
         registerWithEmail,
         resendVerificationEmail,
+        triggerBrandedVerification,
         requestPasswordReset,
         updateAvailability,
         logout,

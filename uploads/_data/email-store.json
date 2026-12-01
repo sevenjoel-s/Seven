@@ -1,0 +1,448 @@
+{
+  "settings": {
+    "activeProvider": "gmail_smtp",
+    "tokenTtlMinutes": 30,
+    "resendCooldownSeconds": 60,
+    "maxBatchRetries": 3,
+    "companyName": "Seven Sunday Manufacturing and Trading PLC",
+    "supportEmail": "support@sevensundayethiopia.com",
+    "websiteUrl": "https://ais-dev-3vtovorprieb5j6rffyjr6-338873107230.europe-west2.run.app",
+    "privacyUrl": "https://ais-dev-3vtovorprieb5j6rffyjr6-338873107230.europe-west2.run.app/?page=privacy",
+    "termsUrl": "https://ais-dev-3vtovorprieb5j6rffyjr6-338873107230.europe-west2.run.app/?page=terms",
+    "updatedAt": "2026-12-01T08:25:25.197Z"
+  },
+  "providers": {
+    "gmail_smtp": {
+      "provider": "gmail_smtp",
+      "label": "Gmail / Google Workspace SMTP",
+      "enabled": false,
+      "fromName": "Seven Sunday Ethiopia",
+      "fromEmail": "noreply@sevensundayethiopia.com",
+      "replyToEmail": "support@sevensundayethiopia.com",
+      "smtpHost": "smtp.gmail.com",
+      "smtpPort": 465,
+      "smtpEncryption": "ssl",
+      "smtpUsername": "",
+      "encryptedSecret": ""
+    },
+    "resend": {
+      "provider": "resend",
+      "label": "Resend API",
+      "enabled": false,
+      "fromName": "Seven Sunday Ethiopia",
+      "fromEmail": "noreply@sevensundayethiopia.com",
+      "replyToEmail": "support@sevensundayethiopia.com",
+      "encryptedSecret": ""
+    },
+    "brevo": {
+      "provider": "brevo",
+      "label": "Brevo (Sendinblue)",
+      "enabled": false,
+      "fromName": "Seven Sunday Ethiopia",
+      "fromEmail": "noreply@sevensundayethiopia.com",
+      "replyToEmail": "support@sevensundayethiopia.com",
+      "encryptedSecret": ""
+    },
+    "sendgrid": {
+      "provider": "sendgrid",
+      "label": "SendGrid API",
+      "enabled": false,
+      "fromName": "Seven Sunday Ethiopia",
+      "fromEmail": "noreply@sevensundayethiopia.com",
+      "replyToEmail": "support@sevensundayethiopia.com",
+      "encryptedSecret": ""
+    },
+    "mailgun": {
+      "provider": "mailgun",
+      "label": "Mailgun API",
+      "enabled": false,
+      "fromName": "Seven Sunday Ethiopia",
+      "fromEmail": "noreply@sevensundayethiopia.com",
+      "replyToEmail": "support@sevensundayethiopia.com",
+      "mailgunDomain": "",
+      "encryptedSecret": ""
+    },
+    "amazon_ses": {
+      "provider": "amazon_ses",
+      "label": "Amazon SES SMTP",
+      "enabled": false,
+      "fromName": "Seven Sunday Ethiopia",
+      "fromEmail": "noreply@sevensundayethiopia.com",
+      "replyToEmail": "support@sevensundayethiopia.com",
+      "smtpHost": "email-smtp.us-east-1.amazonaws.com",
+      "smtpPort": 587,
+      "smtpEncryption": "starttls",
+      "smtpUsername": "",
+      "sesRegion": "us-east-1",
+      "encryptedSecret": ""
+    },
+    "custom_smtp": {
+      "provider": "custom_smtp",
+      "label": "Custom SMTP Server",
+      "enabled": false,
+      "fromName": "Seven Sunday Ethiopia",
+      "fromEmail": "noreply@sevensundayethiopia.com",
+      "replyToEmail": "support@sevensundayethiopia.com",
+      "smtpHost": "",
+      "smtpPort": 587,
+      "smtpEncryption": "starttls",
+      "smtpUsername": "",
+      "encryptedSecret": ""
+    }
+  },
+  "templates": [
+    {
+      "id": "tpl_email_verification",
+      "key": "email_verification",
+      "name": "Email Verification",
+      "category": "security",
+      "subject": "Verify your email address — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Verify your email address</h2>\n<p>Hello {{user_name}},</p>\n<p>Welcome to <strong>{{company_name}}</strong>. Confirm your email address to activate your account and access all features.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{verification_link}}\" style=\"display:inline-block;background:#1178B9;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Verify Email Address</a></p>\n<p style=\"font-size:12px;color:#64748B;\">If the button does not open, copy this link into your browser:<br />{{verification_link}}</p>\n<p style=\"font-size:12px;color:#64748B;\">This verification link expires in 30 minutes and can only be used once.</p>",
+      "textBody": "Hello {{user_name}},\n\nConfirm your email address for {{company_name}} using this link:\n{{verification_link}}\n\nThis link expires in 30 minutes.",
+      "requiredPlaceholders": [
+        "user_name",
+        "verification_link"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_welcome",
+      "key": "welcome",
+      "name": "Welcome Email",
+      "category": "transactional",
+      "subject": "Welcome to {{company_name}} — Your account is ready",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Welcome aboard, {{user_name}}!</h2>\n<p>Your account at <strong>{{company_name}}</strong> is now active. Browse our product catalog, submit orders, track deliveries, and connect with our customer care team in real time.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{website_url}}\" style=\"display:inline-block;background:#1178B9;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Open Customer Portal</a></p>",
+      "textBody": "Welcome {{user_name}}! Your {{company_name}} account is active. Visit {{website_url}} to start.",
+      "requiredPlaceholders": [
+        "user_name",
+        "website_url"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_password_reset",
+      "key": "password_reset",
+      "name": "Password Reset",
+      "category": "security",
+      "subject": "Reset your password — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Password Reset Request</h2>\n<p>Hello {{user_name}},</p>\n<p>We received a request to reset the password for {{user_email}}. Click below to choose a new password:</p>\n<p style=\"margin:22px 0;\"><a href=\"{{reset_password_link}}\" style=\"display:inline-block;background:#082B59;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Reset Password</a></p>\n<p style=\"font-size:12px;color:#64748B;\">If you did not request a password reset, you can safely ignore this email.</p>",
+      "textBody": "Hello {{user_name}},\n\nReset your password at {{company_name}} using this secure link:\n{{reset_password_link}}",
+      "requiredPlaceholders": [
+        "user_name",
+        "reset_password_link"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_account_activated",
+      "key": "account_activated",
+      "name": "Account Activated",
+      "category": "security",
+      "subject": "Your {{company_name}} account has been activated",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Account Activated</h2>\n<p>Hello {{user_name}},</p>\n<p>Your email and profile verification succeeded. Your {{company_name}} workspace is now unlocked.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{website_url}}\" style=\"display:inline-block;background:#1178B9;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Sign In Now</a></p>",
+      "textBody": "Hello {{user_name}}, your {{company_name}} account is active. Sign in at {{website_url}}.",
+      "requiredPlaceholders": [
+        "user_name",
+        "website_url"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_payment_received",
+      "key": "payment_received",
+      "name": "Payment Received",
+      "category": "billing",
+      "subject": "Payment Received: {{currency}} {{payment_amount}} — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Payment Confirmation</h2>\n<p>Hello {{user_name}},</p>\n<p>We have recorded your payment of <strong>{{currency}} {{payment_amount}}</strong> for order <strong>{{order_number}}</strong>.</p>\n<p>Reference Invoice: <strong>{{invoice_number}}</strong></p>",
+      "textBody": "Hello {{user_name}}, we received your payment of {{currency}} {{payment_amount}} for order {{order_number}} (Invoice {{invoice_number}}).",
+      "requiredPlaceholders": [
+        "user_name",
+        "payment_amount",
+        "currency"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_order_confirmation",
+      "key": "order_confirmation",
+      "name": "Order Confirmation",
+      "category": "transactional",
+      "subject": "Order Confirmed: {{order_number}} — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Order Received: {{order_number}}</h2>\n<p>Hello {{user_name}},</p>\n<p>Thank you for ordering with <strong>{{company_name}}</strong>. Your order <strong>{{order_number}}</strong> totaling <strong>{{currency}} {{payment_amount}}</strong> has been submitted.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{website_url}}\" style=\"display:inline-block;background:#1178B9;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Track Order</a></p>",
+      "textBody": "Hello {{user_name}}, your order {{order_number}} ({{currency}} {{payment_amount}}) is submitted. Track it at {{website_url}}.",
+      "requiredPlaceholders": [
+        "user_name",
+        "order_number",
+        "payment_amount",
+        "currency"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_invoice_email",
+      "key": "invoice_email",
+      "name": "Invoice Email",
+      "category": "billing",
+      "subject": "Official Invoice {{invoice_number}} — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Official Invoice {{invoice_number}}</h2>\n<p>Hello {{user_name}},</p>\n<p>Invoice <strong>{{invoice_number}}</strong> for order <strong>{{order_number}}</strong> in the amount of <strong>{{currency}} {{payment_amount}}</strong> has been generated.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{website_url}}\" style=\"display:inline-block;background:#082B59;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">View &amp; Download Invoice</a></p>",
+      "textBody": "Official Invoice {{invoice_number}} for order {{order_number}} ({{currency}} {{payment_amount}}). View in portal: {{website_url}}",
+      "requiredPlaceholders": [
+        "user_name",
+        "invoice_number",
+        "payment_amount",
+        "currency"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_refund_notification",
+      "key": "refund_notification",
+      "name": "Refund Notification",
+      "category": "billing",
+      "subject": "Refund Processed for {{order_number}} — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Refund Notification</h2>\n<p>Hello {{user_name}},</p>\n<p>A refund of <strong>{{currency}} {{payment_amount}}</strong> has been logged for order <strong>{{order_number}}</strong> (Invoice {{invoice_number}}).</p>",
+      "textBody": "Hello {{user_name}}, a refund of {{currency}} {{payment_amount}} has been processed for order {{order_number}}.",
+      "requiredPlaceholders": [
+        "user_name",
+        "order_number",
+        "payment_amount",
+        "currency"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_subscription_renewal",
+      "key": "subscription_renewal",
+      "name": "Subscription Renewal",
+      "category": "billing",
+      "subject": "Service Plan Renewed — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Subscription Renewal Confirmed</h2>\n<p>Hello {{user_name}},</p>\n<p>Your recurring service plan with {{company_name}} has renewed for <strong>{{currency}} {{payment_amount}}</strong>.</p>",
+      "textBody": "Hello {{user_name}}, your {{company_name}} subscription has renewed for {{currency}} {{payment_amount}}.",
+      "requiredPlaceholders": [
+        "user_name",
+        "payment_amount",
+        "currency"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_subscription_expiration",
+      "key": "subscription_expiration",
+      "name": "Subscription Expiration",
+      "category": "billing",
+      "subject": "Action Required: Plan Expiring Soon — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Service Plan Expiration Reminder</h2>\n<p>Hello {{user_name}},</p>\n<p>Your active service plan is scheduled to expire soon. Review your billing settings in the portal to avoid interruption.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{website_url}}\" style=\"display:inline-block;background:#1178B9;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Manage Account</a></p>",
+      "textBody": "Hello {{user_name}}, your service plan is expiring soon. Visit {{website_url}} to renew.",
+      "requiredPlaceholders": [
+        "user_name",
+        "website_url"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_promotional_email",
+      "key": "promotional_email",
+      "name": "Promotional Email",
+      "category": "marketing",
+      "subject": "New Arrivals & Special Offer from {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Featured Catalog Release</h2>\n<p>Hello {{user_name}},</p>\n<p>Discover newly stocked equipment and manufacturing supplies now live in the Seven Sunday Ethiopia Customer Portal.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{website_url}}\" style=\"display:inline-block;background:#1178B9;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Browse Catalog</a></p>",
+      "textBody": "Hello {{user_name}}, check out new releases at {{company_name}}: {{website_url}}",
+      "requiredPlaceholders": [
+        "user_name",
+        "website_url"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_newsletter",
+      "key": "newsletter",
+      "name": "Newsletter",
+      "category": "marketing",
+      "subject": "{{company_name}} Monthly Dispatch",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Monthly Supply &amp; Operations Update</h2>\n<p>Hello {{user_name}},</p>\n<p>Here is the latest summary of product launches, logistics enhancements, and customer support updates from {{company_name}}.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{website_url}}\" style=\"display:inline-block;background:#1178B9;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Read Full Update</a></p>",
+      "textBody": "Hello {{user_name}}, read the latest monthly update from {{company_name}} at {{website_url}}.",
+      "requiredPlaceholders": [
+        "user_name",
+        "website_url"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_security_alert",
+      "key": "security_alert",
+      "name": "Security Alert",
+      "category": "security",
+      "subject": "Security Alert for {{user_email}} — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#B91C1C;\">Security Notification</h2>\n<p>Hello {{user_name}},</p>\n<p>A sensitive security action (such as an email change, password update, or new device sign-in) occurred for <strong>{{user_email}}</strong>.</p>\n<p>If this was not you, contact {{support_email}} immediately.</p>",
+      "textBody": "Security alert for {{user_email}} at {{company_name}}. Contact {{support_email}} immediately if this was not you.",
+      "requiredPlaceholders": [
+        "user_name",
+        "user_email"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "tpl_admin_notification",
+      "key": "admin_notification",
+      "name": "Admin Notification",
+      "category": "system",
+      "subject": "Administrator Alert — {{company_name}}",
+      "htmlBody": "<h2 style=\"margin:0 0 12px;color:#082B59;\">Operational Alert</h2>\n<p>Hello {{user_name}},</p>\n<p>A new administrative event requires review in the Seven Sunday Connect Administration console.</p>\n<p style=\"margin:22px 0;\"><a href=\"{{website_url}}\" style=\"display:inline-block;background:#082B59;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700;\">Open Admin Console</a></p>",
+      "textBody": "Admin alert for {{user_name}}. Open {{website_url}} to review.",
+      "requiredPlaceholders": [
+        "user_name",
+        "website_url"
+      ],
+      "isSystem": true,
+      "active": true,
+      "createdAt": "2026-12-01T08:25:25.197Z",
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    }
+  ],
+  "campaigns": [],
+  "subscribers": [],
+  "logs": [],
+  "verifications": [],
+  "tokens": [],
+  "automationRules": [
+    {
+      "id": "auto_signup_verification",
+      "trigger": "signup_verification",
+      "name": "Signup Email Verification",
+      "description": "Send one-time 30-min verification link immediately on registration.",
+      "templateKey": "email_verification",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "auto_welcome",
+      "trigger": "welcome",
+      "name": "Welcome Email After Verification",
+      "description": "Send welcome guide once user confirms email ownership.",
+      "templateKey": "welcome",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "auto_password_reset",
+      "trigger": "password_reset",
+      "name": "Password Reset Dispatch",
+      "description": "Send cryptographically signed one-time reset token.",
+      "templateKey": "password_reset",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "auto_account_activated",
+      "trigger": "account_activated",
+      "name": "Account Activated Notice",
+      "description": "Notify user when employee/customer account becomes active.",
+      "templateKey": "account_activated",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "auto_order_confirmation",
+      "trigger": "order_confirmation",
+      "name": "Order Confirmation Email",
+      "description": "Send order summary & tracking link when customer submits an order.",
+      "templateKey": "order_confirmation",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "auto_invoice_email",
+      "trigger": "invoice_email",
+      "name": "Official Invoice Dispatch",
+      "description": "Send invoice reference when order or payment is confirmed.",
+      "templateKey": "invoice_email",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "auto_refund_notification",
+      "trigger": "refund_notification",
+      "name": "Refund Ledger Notification",
+      "description": "Notify customer automatically when a refund is issued.",
+      "templateKey": "refund_notification",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "auto_security_alert",
+      "trigger": "security_alert",
+      "name": "Security & Email Change Alert",
+      "description": "Warn user on email change, password update, or security event.",
+      "templateKey": "security_alert",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    },
+    {
+      "id": "auto_new_product_broadcast",
+      "trigger": "new_product_broadcast",
+      "name": "New Product Announcement",
+      "description": "Notify opted-in users when admin publishes a new product.",
+      "templateKey": "promotional_email",
+      "enabled": true,
+      "maxRetries": 3,
+      "retryDelaySeconds": 30,
+      "updatedAt": "2026-12-01T08:25:25.197Z"
+    }
+  ],
+  "campaignSentKeys": {}
+}

@@ -1,0 +1,1178 @@
+7SUNDAY ETHIOPIA – CUSTOMER PORTAL & E-COMMERCE UPGRADE
+Project: Seven Sunday Manufacturing and Trading PLC
+Platform: 7Sunday Ethiopia
+Objective: Upgrade the existing platform into a fully functional customer ordering, product catalog, and communication system.
+CUSTOMER PORTAL
+Create a professional customer dashboard with the following menu:
+Home
+All Products
+Product Categories
+Shopping Cart
+My Orders
+Order Tracking
+Audio Call
+Video Call
+Messages
+Notifications
+My Profile
+Help and Support
+PRODUCT CATALOG
+Create a complete product management and display system.
+Every product must support:
+Product name
+Product code / SKU
+Main product image
+Multiple additional product images
+Product description
+Product category
+Product specifications
+Unit of measurement
+Selling price
+Available stock
+Product availability status
+Allow customers to:
+Browse all products.
+Search products.
+Filter by category.
+View product images in a gallery.
+View product specifications.
+Select quantities.
+Add products to cart.
+Submit orders.
+Product information and images must come from the real database, not static demonstration data.
+SHOPPING CART AND ORDER MANAGEMENT
+Implement a functional ordering system.
+Customers must be able to:
+Add products to cart.
+Increase or decrease quantities.
+Remove products.
+See subtotal and total.
+Enter delivery address.
+Enter phone number.
+Add order notes.
+Submit an order.
+Receive an order confirmation.
+View previous orders.
+Order statuses:
+Pending
+Confirmed
+Processing
+Ready for Delivery
+Shipped
+Delivered
+Cancelled
+Generate a unique order number for every order.
+AUDIO CALL SYSTEM
+Implement real-time one-to-one voice calling.
+Features:
+Call company customer service.
+Receive incoming calls.
+Accept and reject calls.
+Mute and unmute microphone.
+Speaker controls.
+Call duration.
+End call.
+Missed call notifications.
+Call history.
+VIDEO CALL SYSTEM
+Implement real-time video calling using WebRTC.
+Features:
+One-to-one video calling.
+Incoming video call notification.
+Accept and reject calls.
+Camera on/off.
+Microphone mute/unmute.
+Full-screen video.
+Audio-only fallback.
+Call duration.
+End call.
+Missed calls.
+Use a secure signaling server with WebSocket or Socket.IO. Configure STUN/TURN servers for reliable connections across different networks.
+Do not create fake call buttons. Audio and video calls must work between actual customer and authorized company staff.
+CUSTOMER MESSAGING
+Implement real-time customer support messaging.
+Features:
+Customer-to-company messaging.
+Send and receive messages.
+Message timestamps.
+Read and unread indicators.
+Order-related conversations.
+Notifications for new messages.
+CUSTOMER NOTIFICATIONS
+Create notifications for:
+Order submitted.
+Order confirmed.
+Order processing.
+Order dispatched.
+Order delivered.
+Incoming audio call.
+Incoming video call.
+New customer service message.
+ADMIN DASHBOARD INTEGRATION
+Connect the customer portal to the existing 7Sunday administration dashboard.
+Administrators must be able to:
+Product management
+Add new products.
+Upload product images.
+Upload multiple product pictures.
+Edit product details.
+Update prices.
+Manage stock.
+Activate or deactivate products.
+Manage product categories.
+Order management
+View all customer orders.
+View customer information.
+Confirm or reject orders.
+Update order status.
+View order details.
+Print order invoices.
+View order history.
+Customer management
+View registered customers.
+View customer profiles.
+View customer order history.
+Contact customers.
+Manage customer support.
+Call management
+Receive customer audio calls.
+Receive customer video calls.
+Accept or reject calls.
+View missed calls.
+Manage customer service availability.
+DATABASE AND BACKEND
+Create and connect the required database tables:
+customers
+products
+product_images
+product_categories
+shopping_carts
+cart_items
+orders
+order_items
+delivery_addresses
+conversations
+messages
+calls
+notifications
+All data must be stored persistently in the production database.
+Use secure APIs for communication between the customer portal and administration dashboard.
+SECURITY
+Implement:
+Secure customer registration and login.
+Role-based access control.
+Password hashing using Argon2id or bcrypt.
+HTTPS/TLS.
+Secure API authentication.
+Input validation.
+Protection against unauthorized access.
+Secure image uploads.
+Private customer information.
+Secure audio/video signaling.
+Database backups.
+Customers must never access administrative functions or other customers' private information.
+DESIGN
+Use a modern, professional, responsive design.
+Design requirements:
+Seven Sunday company branding.
+Professional company colors and logo.
+Modern product cards.
+Large, clear product images.
+Easy-to-use shopping cart.
+Responsive desktop, tablet and mobile layouts.
+Simple customer navigation.
+Professional audio/video call interface.
+IMPORTANT IMPLEMENTATION REQUIREMENTS
+Do not delete or damage existing 7Sunday features.
+Do not create a separate disconnected application.
+Integrate everything into the existing project.
+Reuse the existing authentication and database where appropriate.
+Connect the customer portal to the actual administration dashboard.
+Make every button and feature functional.
+Do not use fake products, fake orders or simulated calls in production.
+Make the system suitable for real customers.
+Ensure the backend works after deployment on Render.
+Provide database migrations and environment variable documentation.
+FINAL OBJECTIVE:
+Build a complete, production-ready 7Sunday Ethiopia Customer Portal where customers can browse real company products and pictures, place orders, track deliveries, communicate with the company through real-time audio and video calls, and receive customer support. All customer activities must synchronize with the existing 7Sunday administration dashboard.
+add on customers side
+MASTER PROMPT: ADVANCED EMAIL VERIFICATION AND EMAIL MANAGEMENT SYSTEM
+PROJECT OBJECTIVE
+Upgrade my existing website and mobile application by integrating a complete, professional Email Verification, Transactional Email, and Email Management System.
+IMPORTANT:
+Do not create a separate website.
+Do not redesign my existing website.
+Do not remove or damage existing functionality.
+Integrate the email system into my existing frontend, backend, database, authentication, and Admin Dashboard.
+All email functions must work with real email services.
+Do not use fake email verification or simulated email delivery.
+The system must work on desktop, laptop, Android, iPhone, and tablet.
+1. USER EMAIL REGISTRATION AND VERIFICATION
+When a new user registers:
+Collect their full name.
+Collect their email address.
+Collect their password.
+Validate the email format.
+Check whether the email is already registered.
+Create an unverified account.
+Generate a secure, unique email verification token.
+Send a confirmation email automatically.
+Display a message asking the user to check their inbox.
+Allow the user to verify their email by clicking the verification link.
+Validate the token on the backend.
+Mark the email as verified.
+Redirect the user to the login page or dashboard.
+Create a professional verification success page.
+If the link expires, allow users to request a new verification email.
+2. EMAIL VERIFICATION SECURITY
+Implement:
+Cryptographically secure random tokens.
+Store hashed verification tokens in the database.
+Token expiration (default 30 minutes, configurable).
+One-time token usage.
+Resend verification email.
+Resend cooldown (60 seconds).
+Rate limiting.
+Duplicate account prevention.
+Secure email validation.
+Protection against account enumeration.
+Expired token handling.
+Invalid token handling.
+Never mark an email as verified simply because a user opens the registration page.
+Only successful backend token verification can activate email verification.
+3. AUTOMATIC EMAIL NOTIFICATIONS
+Automatically send emails for:
+A. ACCOUNT EMAILS
+Welcome email.
+Email verification.
+Account activation.
+Account deactivation.
+Password change confirmation.
+Password reset.
+New login notification.
+Account security alerts.
+B. BUSINESS EMAILS
+Order confirmation.
+Payment confirmation.
+Invoice delivery.
+Receipt delivery.
+Refund confirmation.
+Booking confirmation.
+Registration confirmation.
+Subscription renewal.
+Subscription expiration.
+C. ADMINISTRATIVE EMAILS
+New user registration notification.
+New payment notification.
+New order notification.
+New advertiser registration.
+New advertising campaign notification.
+Important system alerts.
+Daily and monthly business reports.
+D. MARKETING EMAILS
+Promotional offers.
+Product announcements.
+Newsletters.
+Special discounts.
+Holiday greetings.
+Business announcements.
+Marketing emails must require appropriate consent and include an unsubscribe mechanism.
+4. ADMIN EMAIL MANAGEMENT DASHBOARD
+Create a new Admin Dashboard menu:
+EMAIL MANAGEMENT
+Include the following modules:
+Email Overview.
+Email Provider Settings.
+SMTP Configuration.
+Email Templates.
+Email Campaigns.
+Email Subscribers.
+Email Delivery Logs.
+Failed Emails.
+Email Verification Reports.
+Email Analytics.
+Email Automation.
+Email Test Center.
+Admin must be able to manage all email services without modifying source code.
+5. EMAIL PROVIDER INTEGRATION
+Prepare integrations for:
+Gmail SMTP / Google Workspace.
+Brevo.
+SendGrid.
+Mailgun.
+Amazon SES.
+Resend.
+Custom SMTP server.
+Allow the Super Admin to select the active email provider.
+Allow provider configuration:
+SMTP host.
+SMTP port.
+SMTP username.
+SMTP password or API key.
+Encryption type (TLS/SSL).
+Sender email address.
+Sender display name.
+Reply-to email address.
+IMPORTANT:
+All credentials and API keys must be stored securely on the backend using environment variables or encrypted secret storage.
+Never expose SMTP passwords, API keys, or private credentials in frontend JavaScript.
+Do not automatically send real emails until the provider has been configured and tested.
+6. COMPANY EMAIL BRANDING
+Create professional branded email templates.
+Use my existing company or website logo and brand colors.
+Every email should include:
+Company logo.
+Company name.
+Professional email heading.
+Personalized greeting.
+Main email message.
+Call-to-action button where appropriate.
+Company contact details.
+Website URL.
+Footer.
+Privacy policy link.
+Terms and conditions link.
+Make all templates responsive and compatible with Gmail, Outlook, Yahoo Mail, and mobile email applications.
+7. EMAIL TEMPLATE MANAGEMENT
+Allow administrators to create, edit, preview, duplicate, and delete templates.
+Create these default templates:
+Welcome Email.
+Email Verification.
+Password Reset.
+Account Activated.
+Payment Received.
+Order Confirmation.
+Invoice Email.
+Refund Notification.
+Subscription Renewal.
+Subscription Expiration.
+Promotional Email.
+Newsletter.
+Security Alert.
+Admin Notification.
+Support dynamic placeholders:
+{{user_name}}
+{{user_email}}
+{{company_name}}
+{{verification_link}}
+{{reset_password_link}}
+{{order_number}}
+{{invoice_number}}
+{{payment_amount}}
+{{currency}}
+{{website_url}}
+{{support_email}}
+Validate placeholders before sending templates.
+8. EMAIL CAMPAIGN MANAGEMENT
+Create an email marketing system for authorized administrators.
+Features:
+Create email campaigns.
+Select subscriber groups.
+Upload subscriber lists securely.
+Create promotional email content.
+Add images and banners.
+Schedule campaigns.
+Send test emails.
+Preview desktop and mobile emails.
+Send campaigns in controlled batches.
+Pause and resume campaigns.
+View delivery statistics.
+Manage unsubscribed users.
+Prevent duplicate sending.
+Respect email marketing laws, consent requirements, and provider sending limits.
+9. EMAIL ANALYTICS
+Create an analytics dashboard showing:
+Total emails sent.
+Successfully delivered.
+Failed emails.
+Bounced emails.
+Email verification rate.
+Password reset requests.
+Campaign open rate where measurable.
+Click-through rate.
+Unsubscribes.
+Daily statistics.
+Weekly statistics.
+Monthly statistics.
+Clearly distinguish accepted, delivered, bounced, and opened events. Do not treat a provider accepting an email as proof that it reached the inbox.
+10. DATABASE STRUCTURE
+Create the following database tables or equivalent models:
+users
+email_verification_tokens
+password_reset_tokens
+email_providers
+email_templates
+email_campaigns
+email_campaign_recipients
+email_subscribers
+email_delivery_logs
+email_bounces
+email_unsubscribes
+email_automation_rules
+email_notifications
+email_settings
+Use proper foreign keys, indexes, database constraints, and secure access controls.
+Store token hashes instead of raw verification tokens.
+11. AUTOMATIC EMAIL SCHEDULING
+Create a background job system for:
+Sending verification emails.
+Resending pending verification emails.
+Password reset messages.
+Scheduled promotional campaigns.
+Subscription reminders.
+Payment notifications.
+Failed email retries.
+Daily and monthly reports.
+Use a reliable background queue with retry limits and duplicate-send protection.
+Do not block the main website while emails are being sent.
+12. EMAIL DELIVERABILITY
+Implement:
+SPF DNS configuration guidance.
+DKIM configuration guidance.
+DMARC configuration guidance.
+Sender domain verification.
+Bounce handling.
+Complaint handling.
+Unsubscribe processing.
+Sending limits.
+Provider webhook integration.
+Delivery error monitoring.
+Provide instructions to configure my domain's DNS records.
+Do not claim emails are successfully delivered without confirmation from the provider.
+13. USER ACCOUNT SECURITY
+Create the following user interface features:
+Verify your email page.
+Resend verification button.
+Change email address.
+Verify changed email address.
+Forgot password page.
+Password reset page.
+Account security notifications.
+Email verification status indicator.
+Protect sensitive actions with secure backend authorization.
+14. EMAIL ADMIN PERMISSIONS
+Create role-based permissions:
+SUPER ADMIN:
+Full email management.
+Configure providers.
+Manage templates.
+Manage campaigns.
+View all logs.
+Manage subscribers.
+EMAIL ADMIN:
+Manage approved templates.
+Send authorized campaigns.
+View delivery statistics.
+SUPPORT STAFF:
+View relevant email delivery records.
+Resend permitted account emails.
+NORMAL USERS:
+Receive account and transactional emails.
+Manage their marketing email preferences.
+15. EMAIL SERVICE TEST CENTER
+Create an Admin Test Email page.
+Allow the administrator to:
+Enter a test recipient email.
+Select the configured email provider.
+Select an email template.
+Send a test email.
+View the provider response.
+Check delivery status.
+View error details if sending fails.
+Provide a separate connection test for SMTP/API configuration.
+16. TECHNICAL REQUIREMENTS
+First inspect my existing project.
+Reuse my existing:
+Frontend.
+Backend.
+Database.
+Authentication.
+Hosting.
+Admin Dashboard.
+User account system.
+Implement the email system using the technology already present in my project.
+If I use React, integrate with the existing React architecture.
+If I use HTML, CSS, and JavaScript, preserve my existing file structure.
+Use secure backend email APIs and server-side email sending.
+Never place private email credentials inside client-side code.
+17. FINAL TESTING
+Test these complete workflows:
+New user registers.
+Verification email is sent.
+User receives the verification link.
+User clicks the link.
+Backend validates the token.
+Account becomes verified.
+User logs in.
+User requests password reset.
+Reset email is delivered.
+User changes password.
+Admin sends a test email.
+Admin creates an email campaign.
+Campaign is sent to consenting subscribers.
+Delivery logs are updated.
+Failed emails are handled correctly.
+Unsubscribed users do not receive marketing emails.
+18. FINAL DELIVERY
+Deliver a complete, functional Email Service and Verification System.
+Provide:
+Frontend implementation.
+Backend implementation.
+Database migrations.
+Email provider integrations.
+Admin email dashboard.
+User email verification.
+Password reset.
+Email templates.
+Email campaign manager.
+Email delivery logs.
+DNS setup documentation.
+Environment variable configuration.
+Testing instructions.
+Do not deliver a visual-only prototype.
+Do not use fake buttons, fake verification, or simulated email sending.
+Connect every feature to the actual backend and configured email provider.
+Preserve all existing website and mobile application features.
+The complete system must be ready for real-world production after provider credentials, domain DNS, and deployment settings have been configured.
+GOOGLE AI STUDIO MASTER PROMPT — COTTAGE DATING APP MULTI-DEVICE DOWNLOAD & INSTALLATION SYSTEM
+Upgrade my existing Cottage Dating App website into a professional, responsive, installable, multi-platform application.
+IMPORTANT: Do not redesign or remove my existing dating app features. Keep the current database, authentication, user profiles, matching system, messaging, video calls, subscriptions, payment integrations, and admin dashboard working. Add this new installation and download system to the existing project.
+1. Supported Devices and Platforms
+Make Cottage accessible on the following platforms:
+Mobile devices
+Android smartphones.
+Android tablets.
+Samsung Galaxy devices.
+Google Pixel devices.
+Huawei devices.
+iPhone.
+iPad.
+Desktop and laptop
+Windows 10 and Windows 11.
+macOS MacBook and iMac.
+Linux Ubuntu.
+Other supported Linux distributions.
+Chromebook.
+Web browsers
+Google Chrome.
+Microsoft Edge.
+Safari.
+Firefox.
+Opera.
+Samsung Internet.
+Brave.
+The website must automatically adapt to different screen sizes, resolutions, operating systems, and browsers.
+2. Create a Complete PWA Installation System
+Convert Cottage into a Progressive Web App (PWA).
+Generate and configure:
+manifest.json or manifest.webmanifest.
+service-worker.js.
+Offline application support.
+Application icons.
+Splash screen.
+App shortcuts.
+Install prompt.
+Standalone application display.
+Automatic application updates.
+Cache management.
+Network connection detection.
+Offline error page.
+Use HTTPS in production.
+Create all required application icons:
+16×16.
+32×32.
+48×48.
+72×72.
+96×96.
+128×128.
+144×144.
+152×152.
+180×180.
+192×192.
+256×256.
+384×384.
+512×512.
+Use the existing Cottage brand logo. Do not create a different brand identity.
+3. Create an App Download Center on the Website
+Add a new navigation menu:
+Home | Discover | Matches | Messages | Video Calls | Download App | About
+Create a professional page:
+URL: /download
+Page title: Download Cottage Dating App
+Subtitle: Meet people, build connections, and enjoy Cottage on all your devices.
+Show beautiful platform cards with the appropriate platform logo.
+Android Download
+Download Android APK button.
+Google Play Store button.
+Android installation instructions.
+Display the current app version.
+Display APK file size.
+Display release date.
+Display supported Android version.
+Display application permissions.
+Display verified download status and SHA-256 checksum.
+iPhone and iPad Download
+Download on the App Store button.
+TestFlight beta installation link.
+Add to Home Screen instructions for the PWA.
+Explain how to open Safari, tap Share, and choose Add to Home Screen.
+Never offer an APK download for iPhone or iPad.
+Windows Download
+Download Windows installer (.exe).
+Microsoft Store link, when available.
+Optional MSIX package.
+Windows installation instructions.
+System requirements.
+Application version and file size.
+macOS Download
+Download macOS DMG.
+Optional PKG installer.
+Apple Silicon and Intel compatibility information.
+Installation instructions.
+App version and file size.
+Linux Download
+Download AppImage.
+Download DEB package.
+Download RPM package when available.
+Linux installation instructions.
+Chromebook
+Install Cottage as a PWA.
+Show Chrome installation instructions.
+Web Version
+Open Cottage in browser.
+Use the website without downloading.
+Provide a QR code linking to the official download page.
+4. Smart Device Detection
+Automatically detect the visitor's device and browser.
+Display a recommended installation option.
+Examples:
+Android user → Recommend Android APK or Google Play.
+iPhone user → Recommend App Store or Add to Home Screen.
+Windows user → Recommend Windows installer or PWA.
+macOS user → Recommend Mac installer or supported PWA installation.
+Linux user → Recommend Linux package or PWA.
+Chromebook user → Recommend PWA installation.
+Do not force users to download an application.
+Allow visitors to choose any available platform manually.
+If the browser does not support a direct installation prompt, display clear manual installation instructions.
+5. Installation Buttons and Functionality
+Create real working buttons:
+Install Cottage.
+Download Android APK.
+Download for Windows.
+Download for macOS.
+Download for Linux.
+Get it on Google Play.
+Download on the App Store.
+Install as PWA.
+Open Cottage Web.
+Share Download Link.
+Copy Download Link.
+Every button must have a real action.
+Never create fake download links, empty buttons, or simulated installations.
+If an installation package has not yet been uploaded, show "Coming Soon" and do not display a broken download button.
+6. Admin Dashboard — Manage Application Downloads
+Add a new admin section:
+Admin Dashboard → App & Download Management
+Allow administrators with the appropriate permissions to:
+Upload Android APK.
+Upload Windows EXE.
+Upload Windows MSIX.
+Upload macOS DMG.
+Upload Linux AppImage.
+Upload Linux DEB.
+Add Google Play Store URL.
+Add Apple App Store URL.
+Add TestFlight URL.
+Add download page QR code.
+Update application version.
+Update release date.
+Set minimum supported operating system version.
+Set application description.
+Set file size.
+Add installation instructions.
+Add SHA-256 checksum.
+Enable or disable individual download options.
+Mark a version as Latest.
+Mark a version as Recommended.
+Publish or unpublish a release.
+View download statistics.
+All uploaded files must be stored securely using proper file storage, not temporary browser storage.
+Use authenticated admin permissions. Only authorized administrators may upload or replace installation files.
+7. Application Version Management
+Create a version management system.
+Example:
+Version: 1.0.0.
+Release channel: Stable.
+Release date.
+Platform.
+File size.
+Download URL.
+Minimum OS version.
+Changelog.
+Security verification status.
+Support:
+Stable release.
+Beta release.
+Previous releases.
+Update notifications.
+New version announcements.
+Do not automatically replace an installed native application unless a supported update mechanism exists.
+8. QR Code Installation
+Generate a QR code for the official Cottage download page.
+Visitors can scan it using their phones.
+After scanning:
+Open the official Cottage download page.
+Detect the device.
+Recommend the appropriate installation method.
+Allow the user to install or download Cottage.
+Allow administrators to download the QR code in PNG and SVG formats.
+9. Database and Backend
+Create the required database tables:
+app_releases.
+app_downloads.
+app_platforms.
+app_installation_guides.
+app_update_notifications.
+app_download_analytics.
+Store:
+Release version.
+Platform.
+File storage location.
+Download URL.
+File size.
+SHA-256 checksum.
+Publication status.
+Release notes.
+Creation date.
+Update date.
+Track download counts and platform statistics without collecting unnecessary personal information.
+Use secure file access, signed URLs where appropriate, malware scanning, file type validation, and upload size limits.
+10. Security and Privacy
+Use HTTPS.
+Validate uploaded installation files.
+Verify file integrity using SHA-256.
+Prevent unauthorized uploads.
+Prevent malicious file uploads.
+Protect administrator accounts.
+Do not expose private storage paths.
+Never put API keys in frontend code.
+Protect users against fake application downloads.
+Show only official Cottage download links.
+Provide a privacy policy and terms of use.
+11. Design Requirements
+Create a modern, professional dating application download experience.
+Design requirements:
+Responsive mobile-first layout.
+Beautiful platform cards.
+Official platform icons.
+Clear installation buttons.
+Smooth animations.
+Fast loading.
+Dark mode and light mode.
+Accessible text and buttons.
+Attractive download page.
+Consistent Cottage branding.
+Make the interface look professional on smartphones, tablets, laptops, and desktop computers.
+12. Technical Implementation
+Use the existing technology stack wherever possible.
+For the web application:
+React.
+TypeScript.
+HTML.
+CSS.
+JavaScript.
+Existing backend and database.
+For PWA:
+Web App Manifest.
+Service Worker.
+Cache API.
+Web Share API where supported.
+Browser installation APIs where supported.
+For native mobile packages:
+Capacitor for Android and iOS where appropriate.
+Android Studio for Android builds.
+Xcode for iOS builds.
+For desktop packages:
+Tauri or Electron.
+Windows EXE/MSIX.
+macOS DMG.
+Linux AppImage/DEB/RPM.
+Do not create separate unrelated applications. Reuse the existing Cottage application and backend wherever possible.
+13. Important Development Instructions
+Before making changes:
+Inspect my entire existing Cottage Dating App project.
+Identify the existing framework and backend.
+Identify existing database connections.
+Preserve all existing functions.
+Create the download and installation system.
+Generate every required file.
+Connect frontend and backend.
+Test the installation page.
+Test download links.
+Test responsive layouts.
+Fix all errors.
+Provide complete build and deployment instructions.
+Do not just create a visual design. Implement real working functionality.
+14. Expected Final Deliverables
+Provide the complete source code and project files, including:
+Updated frontend.
+Updated backend.
+Database migrations.
+PWA manifest.
+Service worker.
+Application icons.
+Download page.
+Admin download management.
+Android build configuration.
+iOS build configuration.
+Windows desktop build configuration.
+macOS build configuration.
+Linux build configuration.
+Installation documentation.
+Deployment documentation.
+Testing instructions.
+At the end, explain step by step how I can build and publish the Cottage application for Android, iPhone, Windows, Mac, Linux, and the web.
+IMPORTANT: Only claim that a platform is ready when its real build has been successfully generated and tested. If signing certificates, developer accounts, app-store approval, or native build tools are required, explain exactly what I need to provide.
+My final goal is to allow people to visit the official Cottage website, choose their device, download or install the correct Cottage Dating App version, and use their existing Cottage account on all supported devices.
+Complete Real-app Upgrade
+1. Main Objective
+Upgrade the existing app visual prototype into a fully functional, secure, reliable, production-ready Management System.
+IMPORTANT: Do not build another separate application. Upgrade the existing platform while preserving all existing modules, designs, functionality, company information, and approved business workflows.
+The entire system must operate using real frontend functionality, backend APIs, database operations, authentication, authorization, and live data.
+Every module must be connected and operational.
+Do not create a visual-only dashboard or a simulated application.
+2. Encrypted Synchronization and Security
+Implement complete Role-Based Access Control (RBAC) and secure encrypted data synchronization.
+Security Requirements
+Implement:
+HTTPS/TLS encryption for all application connections.
+Secure password hashing using Argon2id or bcrypt.
+Encrypted data transmission between frontend and backend.
+Encryption of sensitive stored information.
+Secure authentication tokens.
+Multi-Factor Authentication (MFA).
+Automatic session expiration.
+Secure device authentication.
+Biometric authentication where supported.
+Account activity monitoring.
+Login attempt monitoring.
+Protection against unauthorized access.
+Secure file uploads and downloads.
+API authentication and authorization.
+Database access protection.
+Automatic database backups.
+Database recovery procedures.
+Security audit logs.
+Password reset and account recovery.
+Protection against brute-force attacks.
+CSRF, XSS, and SQL injection protection.
+Secure cookie management.
+User session and device management.
+Role-Based Access Control
+Create a configurable permission system for:
+Allow authorized administrators to create roles, assign permissions, update permissions, suspend accounts, and manage access.
+Permissions must control viewing, creating, editing, deleting, approving, exporting, and managing information.
+Employees must only access information permitted by their assigned roles and departments.
+3. Real Backend and Database Functionality
+Build and connect a complete backend and database system.
+All application functions must communicate with actual backend APIs and persistent database storage.
+Frontend Technologies
+Maintain and improve the existing frontend using:
+HTML5
+CSS3
+JavaScript
+React
+TypeScript
+Responsive user interface
+Backend Technologies
+Use one primary backend framework.
+Recommended:
+Node.js
+Express.js or NestJS
+Alternative frameworks for separate implementations:
+Python with Django or FastAPI.
+Java with Spring Boot.
+Ruby with Rails.
+Do not combine all backend frameworks into one application.
+Choose the architecture that best supports the existing project.
+Database Technologies
+Recommended production database:
+PostgreSQL for employees, departments, authentication, attendance, payroll, inventory, finance, sales, procurement, and company records.
+Redis for caching, background jobs, sessions, and real-time communication.
+Secure object storage for documents, images, videos, and attachments and others.
+MongoDB may be used when a specific document-based data model requires it.
+Database Requirements
+Implement:
+Real database connections.
+Database migrations.
+Proper relational tables.
+Primary and foreign keys.
+Data validation.
+Database transactions.
+Unique employee IDs.
+Unique user accounts.
+Referential integrity.
+Automatic timestamps.
+Database indexing.
+Backup and recovery.
+Data retention policies.
+Never rely on browser local storage as the main company database.
+Use persistent server-side database storage.
+4. Remove All Demo and Fake Data
+Completely remove demonstration content from the production environment.
+Remove:
+Demo employee accounts.
+Demo department accounts.
+Sample staff records.
+Fake login functionality.
+Fake registration functionality.
+Sample messages.
+Fake orders.
+Placeholder contacts.
+Sample reports.
+Test notifications.
+Default demonstration passwords.
+Fake dashboard statistics.
+Simulated communication results.
+Mock backend API responses.
+Fake login success responses.
+Hardcoded sample transactions.
+Placeholder attendance records.
+Fake payroll information.
+Sample inventory transactions.
+IMPORTANT:
+Do not simply hide sample data from the user interface.
+Remove demonstration records from the production database and replace them with actual registration and database functionality.
+Keep automated test fixtures in a separate testing environment.
+Do not delete genuine company information, employee records, customer records, financial transactions, or existing production data.
+Before removing any records, identify whether they are demonstration data or genuine company data.
+Create a database backup before performing cleanup.
+5. Real User Registration and Authentication
+Implement real registration and login functionality.
+Employee Registration
+Allow authorized administrators to register employees with:
+Employee ID.
+Full name.
+Corporate email.
+Phone number.
+Department.
+Position.
+Employment status.
+Assigned role.
+Account permissions.
+Each employee must have one unique account.
+Department Management
+Create real department records and connect employees to their respective departments.
+Allow authorized administrators to:
+Create departments.
+Edit department information.
+Assign department managers.
+Register department employees.
+Update department permissions.
+Activate or deactivate departments.
+View department reports.
+Department-level access must be separate from individual employee access.
+Authentication
+Implement:
+Corporate email and password login.
+Verified email registration.
+Secure password recovery.
+Account activation.
+MFA.
+Session management.
+Logout.
+Account locking after repeated failed attempts.
+Login activity history.
+Never use automatic passwordless administrator login in production.
+6. Real Module Integration
+Connect all existing Seven Sunday Ethiopia modules through the central database and secure APIs.
+Include:
+-and all others .
+Each module must use real database records.
+When an employee, department, customer, product, or transaction is registered, the relevant authorized modules must receive the updated information through proper database relationships or controlled synchronization.
+Do not register the same employee multiple times in different modules.
+Maintain one central employee database and one unique Employee ID.
+7. Real-Time Notifications and Alerts
+Implement a real notification and alert system.
+Notifications must be generated by actual system events.
+Examples:
+New employee registration.
+Employee account activation.
+Employee account suspension.
+New attendance record.
+Late employee arrival.
+Employee absence.
+Shift changes.
+Leave requests.
+Leave approvals.
+Payroll processing.
+Inventory shortages.
+Low-stock alerts.
+New purchase requests.
+Purchase approvals.
+Sales transactions.
+Customer orders.
+Production delays.
+Maintenance requests.
+Security alerts.
+System errors.
+Database synchronization failures.
+Notification Channels
+Support:
+In-app notifications.
+Email notifications.
+SMS notifications.
+Push notifications.
+Telegram integration.
+WhatsApp integration where supported.
+Allow authorized administrators to configure notification rules and recipients.
+Implement real delivery status, retry mechanisms, and notification history.
+Do not display a successful notification when the external provider has not actually delivered it.
+8. Real-Time Synchronization
+Create a central synchronization system.
+Requirements:
+Synchronize authorized employee information.
+Synchronize department information.
+Synchronize attendance records.
+Synchronize inventory records.
+Synchronize approved transactions.
+Synchronize notifications.
+Synchronize application settings.
+Detect synchronization failures.
+Retry failed synchronization.
+Monitor connection status.
+Prevent duplicate records.
+Maintain data consistency.
+Use secure APIs, database transactions, and background processing.
+Provide a synchronization status dashboard for authorized administrators.
+9. Reliability and Performance
+Implement professional enterprise-level reliability.
+Required features:
+Complete error handling.
+API request validation.
+Database transaction management.
+Automatic backups.
+Recovery procedures.
+Secure application logging.
+Database connection monitoring.
+Offline operation where appropriate.
+Offline synchronization queues.
+Failed synchronization recovery.
+Automatic network reconnection.
+File upload progress.
+Pagination.
+Search and filtering.
+Rate limiting.
+Spam protection.
+Performance monitoring.
+Background jobs.
+Duplicate request protection.
+Health-check endpoints.
+Database migration management.
+Display meaningful error messages to users instead of exposing technical errors or internal server information.
+10. Real Frontend Functionality
+Review every page, module, button, menu, form, and dashboard.
+Every user interface element must perform its intended operation.
+Examples:
+Save buttons must save real database records.
+Edit buttons must update existing records.
+Delete buttons must perform authorized deletion.
+Search fields must search actual database information.
+Filters must return real matching records.
+Reports must calculate actual data.
+Export buttons must generate real PDF or Excel files.
+Login buttons must authenticate real users.
+Registration buttons must create real accounts.
+Notification buttons must open actual notifications.
+Approval buttons must update actual approval records.
+Remove nonfunctional buttons, fake loading screens, simulated success messages, and placeholder operations.
+11. Production Deployment
+Prepare the application for real company use.
+Implement:
+Production database configuration.
+Secure environment variables.
+HTTPS certificates.
+Production API configuration.
+Database backups.
+Database migrations.
+Server monitoring.
+Application health checks.
+Error monitoring.
+Secure file storage.
+Deployment documentation.
+Recovery documentation.
+Separate development, testing, staging, and production environments.
+Never use development passwords or test accounts in production.
+12. Testing and Quality Assurance
+Before declaring the system complete, test every major function.
+Authentication Testing
+Employee registration.
+Employee login.
+Administrator login.
+Password reset.
+MFA.
+Session expiration.
+Role-based access.
+Unauthorized access prevention.
+Database Testing
+Create records.
+Read records.
+Update records.
+Delete records.
+Database relationships.
+Data validation.
+Backup and restore.
+Module Testing
+Staff management.
+Department management.
+Attendance.
+Payroll.
+Production.
+Inventory.
+Procurement.
+Sales.
+Finance.
+Reports.
+Notifications.
+Security Testing
+Unauthorized API access.
+SQL injection protection.
+XSS protection.
+CSRF protection.
+File upload validation.
+Permission enforcement.
+Login attempt protection.
+Performance Testing
+Multiple concurrent users.
+Large database records.
+Multiple departments.
+Simultaneous API requests.
+Network interruption.
+Synchronization recovery.
+Do not declare a module complete until its backend, frontend, database, and permissions have been tested successfully.
+13. Important Development Instructions
+Upgrade the existing Seven Sunday Ethiopia platform.
+Do not create a new disconnected application.
+Preserve all existing working modules.
+Do not destroy existing company data.
+Do not use fake buttons.
+Do not use simulated actions.
+Do not use static sample data as production records.
+Implement actual frontend functionality.
+Implement actual backend functionality.
+Implement actual database operations.
+Implement real employee registration.
+Implement real department registration.
+Implement real authentication.
+Implement real-time notifications and alerts.
+Implement secure role-based permissions.
+Connect all approved modules through secure APIs.
+Maintain central employee and department records.
+Implement encrypted data synchronization.
+Test all major functions.
+Provide clear installation and deployment instructions.
+Final Goal
+Transform app into a real, secure, fully integrated this app.
+The final application must be operational, Every module must use real data, every action must perform a real operation, and every user must have the correct permissions.
+The system must be reliable, secure, maintainable, scalable, and ready for actual app operations.

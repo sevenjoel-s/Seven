@@ -5,6 +5,7 @@ export type RoleKey =
   | 'company_admin'
   | 'it_admin'
   | 'hr_manager'
+  | 'email_admin'
   | 'department_manager'
   | 'meeting_admin'
   | 'meeting_organizer'
@@ -468,3 +469,231 @@ export interface ModerationReport {
   createdAt: string;
   updatedAt: string;
 }
+
+// ==================== EMAIL VERIFICATION & MANAGEMENT SYSTEM ====================
+
+export type EmailProviderType =
+  | 'gmail_smtp'
+  | 'brevo'
+  | 'sendgrid'
+  | 'mailgun'
+  | 'amazon_ses'
+  | 'resend'
+  | 'custom_smtp';
+
+export interface EmailProviderConfigPublic {
+  provider: EmailProviderType;
+  label: string;
+  enabled: boolean;
+  fromName: string;
+  fromEmail: string;
+  replyToEmail: string;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpEncryption?: 'tls' | 'ssl' | 'starttls' | 'none';
+  smtpUsername?: string;
+  mailgunDomain?: string;
+  sesRegion?: string;
+  hasSecret: boolean;
+  maskedSecret?: string;
+  lastTestedAt?: string;
+  lastTestStatus?: 'ok' | 'error';
+  lastTestMessage?: string;
+}
+
+export interface EmailSystemSettings {
+  activeProvider: EmailProviderType;
+  tokenTtlMinutes: number;
+  resendCooldownSeconds: number;
+  maxBatchRetries: number;
+  companyName: string;
+  supportEmail: string;
+  websiteUrl: string;
+  privacyUrl: string;
+  termsUrl: string;
+  updatedAt: string;
+}
+
+export type EmailTemplateCategory = 'transactional' | 'security' | 'billing' | 'marketing' | 'system';
+
+export interface EmailTemplate {
+  id: string;
+  key: string;
+  name: string;
+  category: EmailTemplateCategory;
+  subject: string;
+  htmlBody: string;
+  textBody: string;
+  requiredPlaceholders: string[];
+  isSystem: boolean;
+  active: boolean;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EmailCampaignStatus = 'draft' | 'scheduled' | 'sending' | 'paused' | 'completed' | 'failed';
+export type EmailSubscriberGroup = 'all' | 'verified' | 'customers' | 'employees' | 'custom';
+
+export interface EmailCampaign {
+  id: string;
+  name: string;
+  templateId?: string;
+  subject: string;
+  htmlBody: string;
+  textBody: string;
+  bannerUrl?: string;
+  group: EmailSubscriberGroup;
+  customEmails?: string[];
+  scheduledFor?: string;
+  status: EmailCampaignStatus;
+  totalRecipients: number;
+  sentCount: number;
+  deliveredCount: number;
+  openedCount: number;
+  bouncedCount: number;
+  failedCount: number;
+  unsubscribedCount: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailSubscriber {
+  id: string;
+  uid?: string;
+  email: string;
+  fullName: string;
+  group: 'customer' | 'employee' | 'external' | 'imported';
+  optedIn: boolean;
+  unsubscribedAt?: string;
+  source: 'registration' | 'csv_import' | 'admin' | 'profile';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EmailDeliveryStatus = 'queued' | 'accepted' | 'delivered' | 'opened' | 'clicked' | 'bounced' | 'failed';
+
+export interface EmailDeliveryLog {
+  id: string;
+  recipient: string;
+  recipientName?: string;
+  uid?: string;
+  templateKey?: string;
+  campaignId?: string;
+  subject: string;
+  provider: EmailProviderType;
+  status: EmailDeliveryStatus;
+  providerMessageId?: string;
+  errorMessage?: string;
+  attempts: number;
+  maxAttempts: number;
+  openedAt?: string;
+  deliveredAt?: string;
+  bouncedAt?: string;
+  lastAttemptAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailVerificationReportItem {
+  id: string;
+  uid: string;
+  email: string;
+  pendingNewEmail?: string;
+  status: 'pending' | 'verified' | 'expired' | 'superseded';
+  expiresAt: string;
+  verifiedAt?: string;
+  resendCount: number;
+  lastSentAt: string;
+  createdAt: string;
+}
+
+export type EmailAutomationTrigger =
+  | 'signup_verification'
+  | 'welcome'
+  | 'password_reset'
+  | 'account_activated'
+  | 'order_confirmation'
+  | 'invoice_email'
+  | 'refund_notification'
+  | 'security_alert'
+  | 'new_product_broadcast';
+
+export interface EmailAutomationRule {
+  id: string;
+  trigger: EmailAutomationTrigger;
+  name: string;
+  description: string;
+  templateKey: string;
+  enabled: boolean;
+  maxRetries: number;
+  retryDelaySeconds: number;
+  lastTriggeredAt?: string;
+  updatedAt: string;
+}
+
+export interface EmailAnalyticsSummary {
+  totalSent: number;
+  accepted: number;
+  delivered: number;
+  opened: number;
+  bounced: number;
+  failed: number;
+  unsubscribed: number;
+  verifiedUsers: number;
+  pendingVerifications: number;
+  deliveryRate: number;
+  openRate: number;
+  bounceRate: number;
+  unsubscribeRate: number;
+  verificationRate: number;
+  series: Array<{
+    bucket: string;
+    sent: number;
+    delivered: number;
+    opened: number;
+    failed: number;
+  }>;
+}
+
+// ==================== MULTI-DEVICE DOWNLOAD CENTER & RELEASES ====================
+
+export type AppPlatform =
+  | 'android_apk'
+  | 'google_play'
+  | 'ios_app_store'
+  | 'ios_testflight'
+  | 'windows_exe'
+  | 'windows_msix'
+  | 'macos_dmg'
+  | 'macos_pkg'
+  | 'linux_appimage'
+  | 'linux_deb'
+  | 'linux_rpm';
+
+export type AppReleaseChannel = 'stable' | 'beta';
+
+export interface AppRelease {
+  id: string;
+  platform: AppPlatform;
+  title: string;
+  version: string;
+  releaseChannel: AppReleaseChannel;
+  downloadUrl: string;
+  isUploadedFile: boolean;
+  fileName?: string;
+  fileSizeBytes?: number;
+  sha256?: string;
+  minOsVersion?: string;
+  changelog?: string;
+  releaseDate: string;
+  isLatest: boolean;
+  isRecommended: boolean;
+  published: boolean;
+  downloadCount: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

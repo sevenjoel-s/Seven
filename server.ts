@@ -10,6 +10,9 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth, DecodedIdToken } from 'firebase-admin/auth';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
+import { EmailService, CustomEmailTransport } from './server/emailService';
+import { DownloadsService, ALLOWED_RELEASE_EXTENSIONS } from './server/downloadsService';
+import { AppPlatform, AppReleaseChannel, EmailProviderType } from './src/types/domain';
 
 if (!getApps().length) {
   initializeApp({
@@ -98,7 +101,9 @@ export type TokenVerifier = (token: string) => Promise<DecodedIdToken>;
 interface AppOptions {
   authVerifier?: TokenVerifier;
   uploadDir?: string;
+  dataDir?: string;
   broadcastAll?: (payload: unknown) => number;
+  emailTransport?: CustomEmailTransport;
 }
 
 function escapeHtml(raw: string): string {
@@ -110,11 +115,66 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'sevenjoel326@gmail.com';
+
 export function createApp(options: AppOptions = {}) {
   const verifyToken: TokenVerifier =
     options.authVerifier || ((token: string) => adminAuth.verifyIdToken(token));
   const uploadDir = options.uploadDir ? path.resolve(options.uploadDir) : UPLOAD_DIR;
+  const dataDir = options.dataDir ? path.resolve(options.dataDir) : path.join(uploadDir, '_data');
   fs.mkdirSync(uploadDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const emailService = new EmailService({
+    dataDir,
+    customTransport: options.emailTransport,
+  });
+  if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+    emailService.startQueueWorker();
+  }
+  const downloadsService = new DownloadsService({
+    dataDir,
+    uploadDir,
+  });
+
+  // Server-side staff role registry synced by Super Admin (Starter Tier compatible RBAC)
+  const staffRolesPath = path.join(dataDir, 'staff-roles.json');
+  const staffRoleMap = new Map<string, string>();
+  if (fs.existsSync(staffRolesPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(staffRolesPath, 'utf8')) as Record<string, string>;
+      Object.entries(parsed).forEach(([uid, role]) => staffRoleMap.set(uid, role));
+    } catch {
+      // ignore corrupted file
+    }
+  }
+  function saveStaffRoleMap() {
+    fs.writeFileSync(staffRolesPath, JSON.stringify(Object.fromEntries(staffRoleMap.entries()), null, 2), 'utf8');
+  }
+
+  function resolveCallerRole(user?: DecodedIdToken): string {
+    if (!user) return 'guest';
+    const email = (user.email || '').toLowerCase();
+    if (email === BOOTSTRAP_SUPER_ADMIN_EMAIL && user.email_verified) {
+      return 'super_admin';
+    }
+    return staffRoleMap.get(user.uid) || 'user';
+  }
+
+  function isSuperAdminCaller(user?: DecodedIdToken): boolean {
+    if (!user) return false;
+    return resolveCallerRole(user) === 'super_admin';
+  }
+
+  function isAdminOrEmailManager(user?: DecodedIdToken): boolean {
+    const role = resolveCallerRole(user);
+    return ['super_admin', 'company_admin', 'it_admin', 'email_admin'].includes(role);
+  }
+
+  function isEmailStaffReader(user?: DecodedIdToken): boolean {
+    const role = resolveCallerRole(user);
+    return ['super_admin', 'company_admin', 'it_admin', 'email_admin', 'hr_manager', 'department_manager', 'support_agent'].includes(role);
+  }
 
   // Sliding-window rate limiter per IP
   const rateMap = new Map<string, { count: number; resetAt: number }>();
@@ -153,6 +213,32 @@ export function createApp(options: AppOptions = {}) {
     limits: { fileSize: 10 * 1024 * 1024 },
   });
 
+  const releaseUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 250 * 1024 * 1024 },
+  });
+
+  function requireSuperAdmin(req: AuthRequest, res: Response, next: NextFunction) {
+    if (!isSuperAdminCaller(req.user)) {
+      return res.status(403).json({ error: 'Super Administrator privileges required.' });
+    }
+    return next();
+  }
+
+  function requireEmailAdmin(req: AuthRequest, res: Response, next: NextFunction) {
+    if (!isAdminOrEmailManager(req.user)) {
+      return res.status(403).json({ error: 'Administrator or Email Administrator privileges required.' });
+    }
+    return next();
+  }
+
+  function requireEmailViewer(req: AuthRequest, res: Response, next: NextFunction) {
+    if (!isEmailStaffReader(req.user)) {
+      return res.status(403).json({ error: 'Staff email access privileges required.' });
+    }
+    return next();
+  }
+
   const fileMetadata = new Map<string, { originalName: string; mime: string; size: number; ownerUid: string }>();
   const webAuthnChallenges = new Map<string, { challenge: string; expiresAt: number }>();
 
@@ -173,14 +259,30 @@ export function createApp(options: AppOptions = {}) {
 
   // Integration status (honestly reports configured environment variables without exposing secrets)
   app.get('/api/integrations/status', requireAuth, (_req, res) => {
+    const emailConfigured =
+      emailService.isActiveProviderConfigured().configured ||
+      Boolean(process.env.SMTP_WEBHOOK_URL || process.env.RESEND_API_KEY);
     res.json({
       telegramBot: Boolean(process.env.TELEGRAM_BOT_TOKEN),
       whatsappCloud: Boolean(process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
       twilioSms: Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER),
-      emailWebhook: Boolean(process.env.SMTP_WEBHOOK_URL || process.env.RESEND_API_KEY),
+      emailWebhook: emailConfigured,
       turnConfigured: Boolean(process.env.TURN_URL || process.env.TURN_URLS),
       appUrl: process.env.APP_URL || '',
     });
+  });
+
+  // Super Admin staff role sync for backend RBAC validation
+  app.post('/api/admin/sync-staff-roles', requireAuth, requireSuperAdmin, (req: AuthRequest, res: Response) => {
+    const entries = Array.isArray(req.body?.roles) ? req.body.roles : [];
+    staffRoleMap.clear();
+    for (const item of entries.slice(0, 500)) {
+      if (item && typeof item.uid === 'string' && typeof item.role === 'string') {
+        staffRoleMap.set(item.uid.slice(0, 128), item.role.slice(0, 64));
+      }
+    }
+    saveStaffRoleMap();
+    return res.json({ ok: true, count: staffRoleMap.size });
   });
 
   // WebRTC ICE / STUN / TURN configuration endpoint (keeps TURN credentials server-configured)
@@ -535,17 +637,21 @@ export function createApp(options: AppOptions = {}) {
           })
         : 0;
 
-    // 2. Email Broadcast
+    // 2. Email Broadcast (uses SMTP_WEBHOOK_URL, RESEND_API_KEY, or active configured EmailService provider)
     const emailWanted = requestedChannels.has('email');
-    const emailConfigured = Boolean(process.env.SMTP_WEBHOOK_URL || process.env.RESEND_API_KEY);
+    const activeProviderCheck = emailService.isActiveProviderConfigured();
+    const emailConfigured = Boolean(
+      process.env.SMTP_WEBHOOK_URL || process.env.RESEND_API_KEY || activeProviderCheck.configured
+    );
     let emailDelivered = 0;
     let emailFailed = 0;
     let emailDetail: string | undefined;
 
     if (emailWanted && emailConfigured && validEmails.length > 0) {
+      const deliverableEmails = validEmails.filter((em) => !emailService.isUnsubscribed(em));
       if (process.env.SMTP_WEBHOOK_URL) {
         const results = await Promise.allSettled(
-          validEmails.map(async (to) => {
+          deliverableEmails.map(async (to) => {
             const resp = await fetch(process.env.SMTP_WEBHOOK_URL!, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -556,10 +662,26 @@ export function createApp(options: AppOptions = {}) {
         );
         emailDelivered = results.filter((r) => r.status === 'fulfilled').length;
         emailFailed = results.length - emailDelivered;
+      } else if (activeProviderCheck.configured) {
+        const results = await Promise.allSettled(
+          deliverableEmails.map(async (to) => {
+            const log = await emailService.sendEmail({
+              to,
+              subject,
+              html: htmlBody,
+              text: plainText,
+              templateKey: 'promotional_email',
+              isMarketing: true,
+            });
+            if (log.status !== 'accepted') throw new Error(log.errorMessage || 'Email send failed');
+          })
+        );
+        emailDelivered = results.filter((r) => r.status === 'fulfilled').length;
+        emailFailed = results.length - emailDelivered;
       } else if (process.env.RESEND_API_KEY) {
         const from = process.env.EMAIL_FROM || 'Seven Sunday Ethiopia <onboarding@resend.dev>';
         const results = await Promise.allSettled(
-          validEmails.map(async (to) => {
+          deliverableEmails.map(async (to) => {
             const resp = await fetch('https://api.resend.com/emails', {
               method: 'POST',
               headers: {
@@ -574,7 +696,7 @@ export function createApp(options: AppOptions = {}) {
         emailDelivered = results.filter((r) => r.status === 'fulfilled').length;
         emailFailed = results.length - emailDelivered;
       }
-      emailDetail = `${emailDelivered}/${validEmails.length} email(s) sent.`;
+      emailDetail = `${emailDelivered}/${deliverableEmails.length} email(s) sent.`;
     }
 
     const emailFallback =
@@ -737,6 +859,552 @@ export function createApp(options: AppOptions = {}) {
         },
       },
     });
+  });
+
+  // ==================== EMAIL VERIFICATION & MANAGEMENT API ====================
+
+  function getRequestOrigin(req: Request): string {
+    if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, '');
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
+    const host = (req.headers['x-forwarded-host'] as string) || req.get('host') || `localhost:${PORT}`;
+    return `${proto}://${host}`.replace(/\/+$/, '');
+  }
+
+  // Send / Resend Verification Email (requires Firebase auth token; enforces 60s cooldown & rate limit)
+  app.post('/api/email/verification/send', requireAuth, async (req: AuthRequest, res: Response) => {
+    const uid = req.user!.uid;
+    const ip = req.ip || 'unknown';
+    if (!emailService.checkRateLimit(`verif:${uid}:${ip}`, 10, 15 * 60_000)) {
+      return res.status(429).json({ error: 'Too many verification email requests. Try again later.' });
+    }
+    const email = (typeof req.body?.email === 'string' && req.body.email.trim()) || req.user!.email || '';
+    const fullName =
+      (typeof req.body?.fullName === 'string' && req.body.fullName.trim()) ||
+      req.user!.name ||
+      email.split('@')[0] ||
+      'User';
+    const result = await emailService.issueVerificationEmail({
+      uid,
+      email,
+      fullName,
+      originUrl: getRequestOrigin(req),
+    });
+    if (result.cooldownRemainingSeconds) {
+      return res.status(429).json(result);
+    }
+    return res.json(result);
+  });
+
+  // Change Email & Re-Verify
+  app.post('/api/email/change-request', requireAuth, async (req: AuthRequest, res: Response) => {
+    const uid = req.user!.uid;
+    const newEmail = typeof req.body?.newEmail === 'string' ? req.body.newEmail.trim() : '';
+    const fullName =
+      (typeof req.body?.fullName === 'string' && req.body.fullName.trim()) || req.user!.name || 'User';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+      return res.status(400).json({ error: 'Please provide a valid new email address.' });
+    }
+    const result = await emailService.issueVerificationEmail({
+      uid,
+      email: req.user!.email || newEmail,
+      pendingNewEmail: newEmail,
+      fullName,
+      originUrl: getRequestOrigin(req),
+    });
+    if (result.cooldownRemainingSeconds) {
+      return res.status(429).json(result);
+    }
+    return res.json(result);
+  });
+
+  // Validate one-time SHA-256 verification token from ?verifyEmailToken=...
+  app.post('/api/email/verification/verify', async (req: Request, res: Response) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const result = await emailService.verifyEmailToken(token);
+    return res.status(result.verified ? 200 : 400).json(result);
+  });
+
+  // Password Reset Request (rate-limited, enumeration-protected)
+  app.post('/api/email/password-reset/request', async (req: Request, res: Response) => {
+    const ip = req.ip || 'unknown';
+    if (!emailService.checkRateLimit(`pwreset:${ip}`, 10, 15 * 60_000)) {
+      return res.status(429).json({ error: 'Too many password reset attempts. Please try again later.' });
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const out = await emailService.issuePasswordResetEmail({
+      email,
+      originUrl: getRequestOrigin(req),
+    });
+    return res.json(out);
+  });
+
+  app.post('/api/email/password-reset/confirm', (req: Request, res: Response) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const out = emailService.consumePasswordResetToken(token);
+    return res.status(out.valid ? 200 : 400).json(out);
+  });
+
+  // Unsubscribe (public one-click) & Marketing Preferences (authenticated user)
+  app.post('/api/email/unsubscribe', (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Valid email address is required.' });
+    }
+    return res.json(emailService.unsubscribeByEmail(email));
+  });
+
+  app.get('/api/email/preferences', requireAuth, (req: AuthRequest, res: Response) => {
+    const email = (req.user!.email || '').toLowerCase();
+    const unsubscribed = email ? emailService.isUnsubscribed(email) : false;
+    return res.json({ email, optedIn: !unsubscribed });
+  });
+
+  app.post('/api/email/preferences', requireAuth, (req: AuthRequest, res: Response) => {
+    const email = (req.user!.email || '').toLowerCase();
+    if (!email) return res.status(400).json({ error: 'User email unavailable.' });
+    const optedIn = Boolean(req.body?.optedIn);
+    const sub = emailService.upsertSubscriber({
+      uid: req.user!.uid,
+      email,
+      fullName: req.user!.name || email.split('@')[0],
+      group: 'customer',
+      optedIn,
+      source: 'profile',
+    });
+    return res.json({ optedIn: sub.optedIn, subscriber: sub });
+  });
+
+  // Automated Transactional Email Dispatch (Order Confirmation, Invoice, Security Alert, etc.)
+  app.post('/api/email/send-transactional', requireAuth, async (req: AuthRequest, res: Response) => {
+    const { templateKey, to, variables } = req.body || {};
+    if (typeof templateKey !== 'string' || !templateKey) {
+      return res.status(400).json({ error: 'templateKey is required.' });
+    }
+    const targetEmail = (typeof to === 'string' && to.trim()) || req.user!.email || '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      return res.status(400).json({ error: 'Valid recipient email required.' });
+    }
+    // Non-staff can only send transactional alerts to their own account email
+    if (!isEmailStaffReader(req.user) && targetEmail.toLowerCase() !== (req.user!.email || '').toLowerCase()) {
+      return res.status(403).json({ error: 'You may only trigger transactional emails for your own account.' });
+    }
+    const tpl = emailService.getTemplateByKey(templateKey);
+    const rendered = emailService.renderTemplate(tpl, {
+      user_name: req.user!.name || targetEmail.split('@')[0],
+      user_email: targetEmail,
+      ...(typeof variables === 'object' && variables ? variables : {}),
+    });
+    if (rendered.missingPlaceholders.length > 0) {
+      return res.status(400).json({
+        error: `Missing required placeholders: ${rendered.missingPlaceholders.join(', ')}`,
+      });
+    }
+    const log = await emailService.sendEmail({
+      to: targetEmail,
+      uid: req.user!.uid,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      templateKey: tpl.key,
+    });
+    return res.json({ log, configured: emailService.isActiveProviderConfigured().configured });
+  });
+
+  // Provider Config & SMTP Secrets (Super Admin / Email Admin)
+  app.get('/api/email/providers', requireAuth, requireEmailAdmin, (_req: AuthRequest, res: Response) => {
+    return res.json(emailService.getPublicProviders());
+  });
+
+  app.put('/api/email/providers', requireAuth, requireSuperAdmin, (req: AuthRequest, res: Response) => {
+    try {
+      const updated = emailService.updateSettingsAndProvider(req.body || {});
+      return res.json(updated);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to save provider settings.' });
+    }
+  });
+
+  app.post('/api/email/providers/test-connection', requireAuth, requireSuperAdmin, async (req: AuthRequest, res: Response) => {
+    const provider = req.body?.provider as EmailProviderType | undefined;
+    const outcome = await emailService.testProviderConnection(provider);
+    return res.status(outcome.ok ? 200 : 400).json(outcome);
+  });
+
+  app.post('/api/email/test-send', requireAuth, requireEmailAdmin, async (req: AuthRequest, res: Response) => {
+    const { to, templateKey, subject, htmlBody, textBody, variables } = req.body || {};
+    if (typeof to !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim())) {
+      return res.status(400).json({ error: 'Valid test recipient email is required.' });
+    }
+    const tpl = templateKey
+      ? emailService.getTemplateByKey(String(templateKey))
+      : {
+          subject: String(subject || '7Sunday Ethiopia Email Test'),
+          htmlBody: String(htmlBody || '<p>This is a live test email from 7Sunday Ethiopia.</p>'),
+          textBody: String(textBody || 'This is a live test email from 7Sunday Ethiopia.'),
+          requiredPlaceholders: [] as string[],
+        };
+    const rendered = emailService.renderTemplate(tpl, {
+      user_name: to.trim().split('@')[0],
+      user_email: to.trim(),
+      order_number: 'ORD-TEST-1001',
+      invoice_number: 'INV-TEST-1001',
+      payment_amount: '12500.00',
+      currency: 'ETB',
+      verification_link: `${getRequestOrigin(req)}/?verifyEmailToken=test-preview`,
+      reset_password_link: `${getRequestOrigin(req)}/?resetToken=test-preview`,
+      ...(typeof variables === 'object' && variables ? variables : {}),
+    });
+    const log = await emailService.sendEmail({
+      to: to.trim(),
+      uid: req.user!.uid,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      templateKey: templateKey ? String(templateKey) : 'test',
+    });
+    return res.json({ log, accepted: log.status === 'accepted' });
+  });
+
+  // Templates CRUD
+  app.get('/api/email/templates', requireAuth, requireEmailViewer, (_req: AuthRequest, res: Response) => {
+    return res.json({ templates: emailService.getTemplates() });
+  });
+
+  app.post('/api/email/templates', requireAuth, requireEmailAdmin, (req: AuthRequest, res: Response) => {
+    const { id, key, name, category, subject, htmlBody, textBody, requiredPlaceholders, active } = req.body || {};
+    if (!name || !subject || !htmlBody) {
+      return res.status(400).json({ error: 'Template name, subject, and HTML body are required.' });
+    }
+    const saved = emailService.saveTemplate(
+      {
+        id,
+        key,
+        name: String(name),
+        category,
+        subject: String(subject),
+        htmlBody: String(htmlBody),
+        textBody: String(textBody || String(htmlBody).replace(/<[^>]+>/g, ' ')),
+        requiredPlaceholders,
+        active,
+      },
+      req.user!.uid
+    );
+    return res.json({ template: saved });
+  });
+
+  app.post('/api/email/templates/:id/duplicate', requireAuth, requireEmailAdmin, (req: AuthRequest, res: Response) => {
+    try {
+      const copy = emailService.duplicateTemplate(req.params.id, req.user!.uid);
+      return res.json({ template: copy });
+    } catch (err) {
+      return res.status(404).json({ error: err instanceof Error ? err.message : 'Template not found.' });
+    }
+  });
+
+  app.delete('/api/email/templates/:id', requireAuth, requireEmailAdmin, (req: AuthRequest, res: Response) => {
+    try {
+      emailService.deleteTemplate(req.params.id);
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to delete template.' });
+    }
+  });
+
+  // Campaigns
+  app.get('/api/email/campaigns', requireAuth, requireEmailAdmin, (_req: AuthRequest, res: Response) => {
+    return res.json({ campaigns: emailService.getCampaigns() });
+  });
+
+  app.post('/api/email/campaigns', requireAuth, requireEmailAdmin, (req: AuthRequest, res: Response) => {
+    const { id, name, templateId, subject, htmlBody, textBody, bannerUrl, group, customEmails, scheduledFor } = req.body || {};
+    if (!name || !subject || !htmlBody) {
+      return res.status(400).json({ error: 'Campaign name, subject, and HTML content are required.' });
+    }
+    const cmp = emailService.createOrUpdateCampaign(
+      {
+        id,
+        name: String(name),
+        templateId,
+        subject: String(subject),
+        htmlBody: String(htmlBody),
+        textBody: String(textBody || String(htmlBody).replace(/<[^>]+>/g, ' ')),
+        bannerUrl,
+        group,
+        customEmails: Array.isArray(customEmails) ? customEmails : undefined,
+        scheduledFor,
+      },
+      req.user!.uid
+    );
+    return res.json({ campaign: cmp });
+  });
+
+  app.post('/api/email/campaigns/:id/dispatch', requireAuth, requireEmailAdmin, async (req: AuthRequest, res: Response) => {
+    try {
+      const recipients = Array.isArray(req.body?.recipients) ? req.body.recipients : [];
+      const cmp = await emailService.dispatchCampaign(req.params.id, recipients);
+      return res.json({ campaign: cmp });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to dispatch campaign.' });
+    }
+  });
+
+  app.post('/api/email/campaigns/:id/status', requireAuth, requireEmailAdmin, (req: AuthRequest, res: Response) => {
+    try {
+      const status = req.body?.status;
+      if (!['draft', 'scheduled', 'paused', 'sending', 'completed'].includes(status)) {
+        return res.status(400).json({ error: 'Invalid campaign status.' });
+      }
+      const cmp = emailService.setCampaignStatus(req.params.id, status);
+      return res.json({ campaign: cmp });
+    } catch (err) {
+      return res.status(404).json({ error: err instanceof Error ? err.message : 'Campaign not found.' });
+    }
+  });
+
+  // Subscribers
+  app.get('/api/email/subscribers', requireAuth, requireEmailAdmin, (_req: AuthRequest, res: Response) => {
+    return res.json({ subscribers: emailService.getSubscribers() });
+  });
+
+  app.post('/api/email/subscribers', requireAuth, requireEmailAdmin, (req: AuthRequest, res: Response) => {
+    const { email, fullName, group, optedIn } = req.body || {};
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ error: 'Valid subscriber email is required.' });
+    }
+    const sub = emailService.upsertSubscriber({
+      email,
+      fullName: String(fullName || email.split('@')[0]),
+      group: group || 'external',
+      optedIn: typeof optedIn === 'boolean' ? optedIn : true,
+      source: 'admin',
+    });
+    return res.json({ subscriber: sub });
+  });
+
+  app.post('/api/email/subscribers/import', requireAuth, requireEmailAdmin, (req: AuthRequest, res: Response) => {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const summary = emailService.importSubscribersBulk(rows);
+    return res.json(summary);
+  });
+
+  // Delivery Logs, Retries, Verification Reports, Analytics, Automation
+  app.get('/api/email/logs', requireAuth, requireEmailViewer, (req: AuthRequest, res: Response) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    return res.json({ logs: emailService.getLogs(status) });
+  });
+
+  app.post('/api/email/logs/:id/retry', requireAuth, requireEmailViewer, async (req: AuthRequest, res: Response) => {
+    try {
+      const log = await emailService.retryLog(req.params.id);
+      return res.json({ log });
+    } catch (err) {
+      return res.status(404).json({ error: err instanceof Error ? err.message : 'Log entry not found.' });
+    }
+  });
+
+  app.get('/api/email/verifications', requireAuth, requireEmailViewer, (_req: AuthRequest, res: Response) => {
+    return res.json({ verifications: emailService.getVerificationReports() });
+  });
+
+  app.get('/api/email/analytics', requireAuth, requireEmailViewer, (req: AuthRequest, res: Response) => {
+    const g = req.query.granularity === 'weekly' || req.query.granularity === 'monthly' ? req.query.granularity : 'daily';
+    return res.json(emailService.getAnalytics(g));
+  });
+
+  app.get('/api/email/automation', requireAuth, requireEmailAdmin, (_req: AuthRequest, res: Response) => {
+    return res.json({ rules: emailService.getAutomationRules() });
+  });
+
+  app.put('/api/email/automation/:id', requireAuth, requireEmailAdmin, (req: AuthRequest, res: Response) => {
+    try {
+      const rule = emailService.updateAutomationRule(req.params.id, req.body || {});
+      return res.json({ rule });
+    } catch (err) {
+      return res.status(404).json({ error: err instanceof Error ? err.message : 'Rule not found.' });
+    }
+  });
+
+  // Provider Webhooks (Delivery / Open / Click / Bounce tracking)
+  app.post('/api/email/webhooks/:provider', (req: Request, res: Response) => {
+    const provider = req.params.provider as EmailProviderType;
+    const body = req.body;
+    const rawList = Array.isArray(body) ? body : [body];
+    const events: Array<{ messageId?: string; email?: string; event: 'delivered' | 'opened' | 'clicked' | 'bounced' }> = [];
+
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      const evRaw = String(item.event || item.type || '').toLowerCase();
+      let mapped: 'delivered' | 'opened' | 'clicked' | 'bounced' | null = null;
+      if (evRaw.includes('deliver')) mapped = 'delivered';
+      else if (evRaw.includes('open')) mapped = 'opened';
+      else if (evRaw.includes('click')) mapped = 'clicked';
+      else if (evRaw.includes('bounce') || evRaw.includes('fail') || evRaw.includes('drop')) mapped = 'bounced';
+      if (!mapped) continue;
+      events.push({
+        messageId: item.sg_message_id || item['message-id'] || item.data?.email_id || item.messageId,
+        email: item.email || item.recipient || item.data?.to?.[0],
+        event: mapped,
+      });
+    }
+
+    const result = emailService.handleWebhookEvents(provider, events);
+    return res.json({ ok: true, ...result });
+  });
+
+  // ==================== MULTI-DEVICE DOWNLOAD CENTER & RELEASES API ====================
+
+  app.get('/api/downloads/releases', async (req: AuthRequest, res: Response) => {
+    let includeUnpublished = false;
+    if (req.query.all === '1' && req.headers.authorization?.startsWith('Bearer ')) {
+      try {
+        const decoded = await verifyToken(req.headers.authorization.slice(7).trim());
+        includeUnpublished = isAdminOrEmailManager(decoded);
+      } catch {
+        includeUnpublished = false;
+      }
+    }
+    return res.json({ releases: downloadsService.listReleases(includeUnpublished) });
+  });
+
+  app.get('/api/downloads/stats', requireAuth, requireEmailAdmin, (_req: AuthRequest, res: Response) => {
+    return res.json(downloadsService.getStats());
+  });
+
+  app.post(
+    '/api/downloads/upload',
+    requireAuth,
+    requireSuperAdmin,
+    releaseUpload.single('file'),
+    (req: AuthRequest, res: Response) => {
+      try {
+        const file = req.file;
+        if (!file) {
+          return res.status(400).json({ error: 'Installer binary file is required.' });
+        }
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        if (!ALLOWED_RELEASE_EXTENSIONS.has(ext)) {
+          return res.status(400).json({
+            error: `Unsupported installer format (${ext}). Allowed: ${Array.from(ALLOWED_RELEASE_EXTENSIONS).join(', ')}`,
+          });
+        }
+        const { platform, title, version, releaseChannel, minOsVersion, changelog, isLatest, isRecommended, published } =
+          req.body || {};
+        if (!platform || !title || !version) {
+          return res.status(400).json({ error: 'Platform, release title, and version are required.' });
+        }
+        const release = downloadsService.createBinaryRelease({
+          platform: platform as AppPlatform,
+          title: String(title),
+          version: String(version),
+          releaseChannel: releaseChannel === 'beta' ? 'beta' : ('stable' as AppReleaseChannel),
+          minOsVersion: minOsVersion ? String(minOsVersion) : undefined,
+          changelog: changelog ? String(changelog) : undefined,
+          isLatest: String(isLatest) !== 'false',
+          isRecommended: String(isRecommended) === 'true',
+          published: String(published) !== 'false',
+          originalFileName: file.originalname,
+          fileBuffer: file.buffer,
+          createdBy: req.user!.uid,
+        });
+        return res.json({ release });
+      } catch (err) {
+        return res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to upload installer.' });
+      }
+    }
+  );
+
+  app.post('/api/downloads/store-release', requireAuth, requireSuperAdmin, (req: AuthRequest, res: Response) => {
+    try {
+      const { id, platform, title, version, releaseChannel, downloadUrl, minOsVersion, changelog, isLatest, isRecommended, published } =
+        req.body || {};
+      if (!platform || !title || !version || !downloadUrl) {
+        return res.status(400).json({ error: 'Platform, title, version, and store/release URL are required.' });
+      }
+      const release = downloadsService.createOrUpdateStoreRelease({
+        id,
+        platform: platform as AppPlatform,
+        title: String(title),
+        version: String(version),
+        releaseChannel: releaseChannel === 'beta' ? 'beta' : 'stable',
+        downloadUrl: String(downloadUrl),
+        minOsVersion: minOsVersion ? String(minOsVersion) : undefined,
+        changelog: changelog ? String(changelog) : undefined,
+        isLatest: isLatest !== false,
+        isRecommended: Boolean(isRecommended),
+        published: published !== false,
+        createdBy: req.user!.uid,
+      });
+      return res.json({ release });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to save store release.' });
+    }
+  });
+
+  app.patch('/api/downloads/releases/:id', requireAuth, requireSuperAdmin, (req: AuthRequest, res: Response) => {
+    try {
+      const release = downloadsService.updateReleaseFlags(req.params.id, req.body || {});
+      return res.json({ release });
+    } catch (err) {
+      return res.status(404).json({ error: err instanceof Error ? err.message : 'Release not found.' });
+    }
+  });
+
+  app.delete('/api/downloads/releases/:id', requireAuth, requireSuperAdmin, (req: AuthRequest, res: Response) => {
+    try {
+      downloadsService.deleteRelease(req.params.id);
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(404).json({ error: err instanceof Error ? err.message : 'Release not found.' });
+    }
+  });
+
+  app.get('/api/downloads/file/:filename', (req: Request, res: Response) => {
+    const resolved = downloadsService.resolveReleaseFile(req.params.filename);
+    if (!resolved) {
+      return res.status(404).json({ error: 'Installer release file not found.' });
+    }
+    if (resolved.release) {
+      downloadsService.trackDownload({ releaseId: resolved.release.id, platform: resolved.release.platform });
+    }
+    const safeFile = path.basename(resolved.filePath).replace(/["\r\n]/g, '');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFile}"`);
+    return res.sendFile(resolved.filePath);
+  });
+
+  app.post('/api/downloads/track', (req: Request, res: Response) => {
+    const { releaseId, platform, isPageView } = req.body || {};
+    downloadsService.trackDownload({
+      releaseId: typeof releaseId === 'string' ? releaseId : undefined,
+      platform: typeof platform === 'string' ? platform : undefined,
+      isPageView: Boolean(isPageView),
+    });
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/downloads/qr', async (req: Request, res: Response) => {
+    const origin = getRequestOrigin(req);
+    const officialUrl = `${origin}/download`;
+    try {
+      const qr = await downloadsService.generateQrCode(officialUrl);
+      if (req.query.format === 'svg') {
+        res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+        if (req.query.download === '1') {
+          res.setHeader('Content-Disposition', 'attachment; filename="7sunday-download-qr.svg"');
+        }
+        return res.send(qr.svg);
+      }
+      if (req.query.format === 'png' && req.query.download === '1') {
+        const base64 = qr.pngDataUrl.split(',')[1] || '';
+        res.setHeader('Content-Type', 'image/png');
+        res.setHeader('Content-Disposition', 'attachment; filename="7sunday-download-qr.png"');
+        return res.send(Buffer.from(base64, 'base64'));
+      }
+      return res.json(qr);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'QR generation failed.' });
+    }
   });
 
   return app;

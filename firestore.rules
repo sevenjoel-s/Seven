@@ -77,6 +77,13 @@ service cloud.firestore {
       );
     }
 
+    function isEmailAdmin() {
+      return isAdmin() || (
+        isActiveUser() &&
+        getUserDoc().role in ['email_admin', 'company_admin', 'super_admin']
+      );
+    }
+
     // ==================== VALIDATION BLUEPRINTS ====================
 
     function isValidUser(data) {
@@ -94,7 +101,7 @@ service cloud.firestore {
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
         && data.accountType in ['employee', 'customer', 'external_guest']
         && data.role in [
-          'super_admin', 'company_admin', 'it_admin', 'hr_manager', 'department_manager',
+          'super_admin', 'company_admin', 'it_admin', 'hr_manager', 'email_admin', 'department_manager',
           'meeting_admin', 'meeting_organizer', 'meeting_moderator', 'employee',
           'support_agent', 'customer', 'external_guest'
         ]
@@ -532,6 +539,48 @@ service cloud.firestore {
         && (!('messageId' in data) || (data.messageId is string && data.messageId.size() <= 128))
         && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500
         && data.status in ['open', 'reviewed', 'resolved']
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEmailSubscriber(data) {
+      return data.keys().hasAll(['email', 'fullName', 'group', 'optedIn', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'group', 'optedIn', 'unsubscribedAt', 'source', 'createdAt', 'updatedAt'])
+        && (!('uid' in data) || isValidId(data.uid))
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.group in ['customer', 'employee', 'external', 'imported']
+        && data.optedIn is bool
+        && (!('unsubscribedAt' in data) || (data.unsubscribedAt is string && data.unsubscribedAt.size() <= 64))
+        && data.source in ['registration', 'csv_import', 'admin', 'profile']
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidAppRelease(data) {
+      return data.keys().hasAll(['platform', 'title', 'version', 'releaseChannel', 'downloadUrl', 'isUploadedFile', 'releaseDate', 'isLatest', 'isRecommended', 'published', 'downloadCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'platform', 'title', 'version', 'releaseChannel', 'downloadUrl', 'isUploadedFile',
+          'fileName', 'fileSizeBytes', 'sha256', 'minOsVersion', 'changelog', 'releaseDate',
+          'isLatest', 'isRecommended', 'published', 'downloadCount', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.platform in ['android_apk', 'google_play', 'ios_app_store', 'ios_testflight', 'windows_exe', 'windows_msix', 'macos_dmg', 'macos_pkg', 'linux_appimage', 'linux_deb', 'linux_rpm']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 40
+        && data.releaseChannel in ['stable', 'beta']
+        && data.downloadUrl is string && data.downloadUrl.size() >= 1 && data.downloadUrl.size() <= 500
+        && data.isUploadedFile is bool
+        && (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 180))
+        && (!('fileSizeBytes' in data) || (data.fileSizeBytes is number && data.fileSizeBytes >= 0))
+        && (!('sha256' in data) || (data.sha256 is string && data.sha256.size() <= 64))
+        && (!('minOsVersion' in data) || (data.minOsVersion is string && data.minOsVersion.size() <= 80))
+        && (!('changelog' in data) || (data.changelog is string && data.changelog.size() <= 2000))
+        && data.releaseDate is string && data.releaseDate.size() <= 64
+        && data.isLatest is bool
+        && data.isRecommended is bool
+        && data.published is bool
+        && data.downloadCount is number && data.downloadCount >= 0
+        && isValidId(data.createdBy)
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
@@ -1077,6 +1126,36 @@ service cloud.firestore {
       allow create: if isValidId(reportId) && isVerified() && isValidModerationReport(incoming()) && incoming().reporterUid == request.auth.uid && incoming().status == 'open';
       allow update: if isValidId(reportId) && isAdmin() && isValidModerationReport(incoming());
       allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 18. Email Subscribers (User self-preference + Email Admin management)
+    match /emailSubscribers/{subscriberId} {
+      allow get: if isValidId(subscriberId) && isVerified() && (
+        isOwner(subscriberId) || existing().uid == request.auth.uid || isEmailAdmin()
+      );
+      allow list: if isVerified() && (
+        resource.data.uid == request.auth.uid || isEmailAdmin()
+      );
+      allow create: if isValidId(subscriberId) && isVerified() && isValidEmailSubscriber(incoming()) && (
+        isEmailAdmin() ||
+        (subscriberId == request.auth.uid && incoming().uid == request.auth.uid)
+      );
+      allow update: if isValidId(subscriberId) && isVerified() && isValidEmailSubscriber(incoming()) && (
+        isEmailAdmin() ||
+        (
+          (isOwner(subscriberId) || existing().uid == request.auth.uid) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['optedIn', 'unsubscribedAt', 'fullName', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(subscriberId) && isEmailAdmin();
+    }
+
+    // 19. Multi-Device App Releases (Published readable on Download Center, Admin-only writes)
+    match /appReleases/{releaseId} {
+      allow get: if isValidId(releaseId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create, update: if isValidId(releaseId) && isAdmin() && isValidAppRelease(incoming());
+      allow delete: if isValidId(releaseId) && isAdmin();
     }
   }
 }

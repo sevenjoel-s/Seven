@@ -8,10 +8,23 @@ import { IncomingCallOverlay } from './components/calls/IncomingCallOverlay';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
 import { OfflineIndicator } from './components/shared/PWAComponents';
 import { PortalGateway } from './components/auth/PortalGateway';
+import { DownloadCenter } from './components/downloads/DownloadCenter';
 import { EmployeeWorkspace } from './components/employee/EmployeeWorkspace';
 import { CustomerPortal } from './components/customer/CustomerPortal';
 import { MeetingsHub } from './components/meetings/MeetingsHub';
 import { Meeting } from './types/domain';
+
+function hasEmailActionQuery(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return Boolean(params.get('verifyEmailToken') || params.get('resetToken') || params.get('unsubscribe'));
+}
+
+function isDownloadRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return window.location.pathname === '/download' || params.get('page') === 'download';
+}
 
 const AppRouter: React.FC = () => {
   const { firebaseUser, profile, authReady, logout } = useAuth();
@@ -19,13 +32,32 @@ const AppRouter: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     return params.get('meeting');
   });
+  const [downloadRouteActive, setDownloadRouteActive] = useState<boolean>(() => isDownloadRoute());
+  const [emailActionActive, setEmailActionActive] = useState<boolean>(() => hasEmailActionQuery());
   const [guestMeeting, setGuestMeeting] = useState<Meeting | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('meeting');
     if (code) setGuestJoinCode(code);
+    const handlePop = () => {
+      setDownloadRouteActive(isDownloadRoute());
+      setEmailActionActive(hasEmailActionQuery());
+    };
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
   }, []);
+
+  if (downloadRouteActive) {
+    return (
+      <DownloadCenter
+        onBackToSignIn={() => {
+          setDownloadRouteActive(false);
+          window.history.replaceState({}, '', '/');
+        }}
+      />
+    );
+  }
 
   if (!authReady) {
     return (
@@ -41,11 +73,19 @@ const AppRouter: React.FC = () => {
     );
   }
 
-  if (!firebaseUser || !profile || !firebaseUser.emailVerified || profile.status !== 'active') {
+  if (emailActionActive || !firebaseUser || !profile || !firebaseUser.emailVerified || profile.status !== 'active') {
     return (
       <PortalGateway
         onGuestJoinCode={(code) => {
           setGuestJoinCode(code);
+        }}
+        onOpenDownloads={() => {
+          setDownloadRouteActive(true);
+          window.history.pushState({}, '', '/download');
+        }}
+        onClearEmailAction={() => {
+          setEmailActionActive(false);
+          window.history.replaceState({}, '', '/');
         }}
       />
     );
