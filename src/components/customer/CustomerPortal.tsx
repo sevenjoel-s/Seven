@@ -407,7 +407,11 @@ export const CustomerPortal: React.FC = () => {
           term &&
           !p.name.toLowerCase().includes(term) &&
           !p.sku.toLowerCase().includes(term) &&
-          !(p.description || '').toLowerCase().includes(term)
+          !p.category.toLowerCase().includes(term) &&
+          !(p.description || '').toLowerCase().includes(term) &&
+          !(p.specifications || []).some(
+            (s) => s.key.toLowerCase().includes(term) || s.value.toLowerCase().includes(term)
+          )
         ) {
           return false;
         }
@@ -1016,6 +1020,34 @@ export const CustomerPortal: React.FC = () => {
           </div>
         </header>
 
+        {/* Mobile & Tablet Horizontal Customer Bar (quick access to all 12 portal modules) */}
+        <nav
+          aria-label="Customer quick navigation bar"
+          className="lg:hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 flex items-center gap-1.5 overflow-x-auto"
+        >
+          {navItems.slice(0, 12).map(({ id, shortLabel, Icon, badge }) => (
+            <button
+              key={`quick_${id}`}
+              type="button"
+              aria-label={`Quick ${shortLabel}`}
+              onClick={() => setTab(id)}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                tab === id
+                  ? 'bg-[#082B59] text-white'
+                  : 'bg-[#F5F8FC] dark:bg-slate-800 text-[#293858] dark:text-slate-200 hover:bg-[#EAF4FF]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{shortLabel}</span>
+              {badge !== undefined && badge > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#1178B9] text-white text-[10px] font-bold tabular-nums">
+                  {badge}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
         <main className="flex-1 p-4 sm:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto space-y-6">
           {notice && (
             <div className="rounded-xl border border-[#1178B9]/30 bg-[#EAF4FF] dark:bg-[#082B59]/40 p-3 text-xs text-[#082B59] dark:text-[#EAF4FF] flex justify-between items-center">
@@ -1383,7 +1415,11 @@ export const CustomerPortal: React.FC = () => {
                             <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                               <span className="font-mono truncate">{p.category} · {p.sku}</span>
                               <span className="tabular-nums shrink-0 font-medium">
-                                {p.stock} {p.unit || 'units'}
+                                {p.availabilityStatus === 'preorder'
+                                  ? 'Pre-Order'
+                                  : p.availabilityStatus === 'out_of_stock' || p.stock <= 0
+                                  ? 'Out of Stock'
+                                  : `${p.stock} ${p.unit || 'units'}`}
                               </span>
                             </div>
                             <button
@@ -1396,6 +1432,18 @@ export const CustomerPortal: React.FC = () => {
                               </h3>
                             </button>
                             {p.description && <p className="text-xs text-slate-500 line-clamp-2">{p.description}</p>}
+                            {p.specifications && p.specifications.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                {p.specifications.slice(0, 2).map((spec, idx) => (
+                                  <span
+                                    key={`${p.id}_spec_${idx}`}
+                                    className="px-2 py-0.5 rounded bg-[#F3F5F8] dark:bg-slate-800 text-[11px] text-slate-600 dark:text-slate-300 truncate max-w-full"
+                                  >
+                                    {spec.key}: {spec.value}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -2404,9 +2452,14 @@ export const CustomerPortal: React.FC = () => {
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                     <p className="font-semibold text-slate-500">Previous Submissions ({feedback.length})</p>
                     {feedback.map((f) => (
-                      <div key={f.id} className="p-3 rounded-lg bg-[#F5F8FC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <div key={f.id} className="p-3 rounded-lg bg-[#F5F8FC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5">
                         <p className="font-semibold">{f.subject} · <span className="capitalize text-[#1178B9]">{f.status.replace('_', ' ')}</span></p>
-                        <p className="text-slate-500 mt-0.5">{f.message}</p>
+                        <p className="text-slate-500">{f.message}</p>
+                        {f.response && (
+                          <div className="mt-1 px-2.5 py-2 rounded bg-[#EAF4FF] dark:bg-[#082B59]/40 text-[#082B59] dark:text-[#EAF4FF]">
+                            <span className="font-semibold">Seven Sunday PLC Response:</span> {f.response}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

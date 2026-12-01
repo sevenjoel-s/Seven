@@ -175,6 +175,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Customer management search & drilldown
   const [custSearch, setCustSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<UserAccount | null>(null);
+  const [feedbackReplyDrafts, setFeedbackReplyDrafts] = useState<Record<string, string>>({});
 
   // Manual Financial Transaction form
   const [txCustomerUid, setTxCustomerUid] = useState('');
@@ -2148,94 +2149,163 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
-            <div className="px-5 py-3 text-sm font-semibold">Customer Inquiries, Complaints & Feedback</div>
-            {feedback.map((f) => (
-              <div key={f.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
-                <div>
-                  <p className="font-semibold flex items-center gap-2">
-                    <span>{f.subject}</span>
-                    <span className="text-slate-400">({f.type})</span>
-                    {f.isDemo && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#082B59] text-[10px] font-semibold">DEMO</span>
-                    )}
-                  </p>
-                  <p className="text-[#293858] dark:text-slate-300">{f.message}</p>
-                  <p className="text-slate-400 mt-1">From {f.customerName} · Status: {f.status}</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(onOpenDirectChat || onOpenCustomerChat) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetUser =
-                          users.find((u) => u.uid === f.customerUid) ||
-                          ({
-                            uid: f.customerUid,
-                            email: '',
-                            fullName: f.customerName,
-                            accountType: 'customer',
-                            role: 'customer',
-                            status: 'active',
-                            availability: 'available',
-                            createdAt: f.createdAt,
-                            updatedAt: f.updatedAt,
-                          } as UserAccount);
-                        if (onOpenDirectChat) {
-                          onOpenDirectChat(targetUser, { subject: `Re: ${f.subject}` });
-                        } else {
-                          onOpenCustomerChat?.(targetUser);
-                        }
-                      }}
-                      className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF]"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5 text-[#1178B9]" /> Reply
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={callPhase !== 'idle'}
-                    onClick={() => {
-                      setTab('calls');
-                      startCall({ targetUid: f.customerUid, targetName: f.customerName, callType: 'audio' });
-                    }}
-                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF] disabled:opacity-40"
-                    title={`Voice call ${f.customerName}`}
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[#1178B9]" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={callPhase !== 'idle'}
-                    onClick={() => {
-                      setTab('calls');
-                      startCall({ targetUid: f.customerUid, targetName: f.customerName, callType: 'video' });
-                    }}
-                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#082B59] hover:bg-[#1178B9] disabled:opacity-40 text-white"
-                    title={`Video call ${f.customerName}`}
-                  >
-                    <Video className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!profile || (!hasPermission(profile, 'orders', 'edit') && !hasPermission(profile, 'admin', 'manage'))) {
-                        setErrorMsg('Permission denied: cannot resolve support feedback.');
-                        return;
-                      }
-                      await updateDoc(doc(db, 'customerFeedback', f.id), {
-                        status: 'resolved',
-                        respondedBy: profile.uid,
-                        updatedAt: new Date().toISOString(),
-                      });
-                      await logAuditEvent(profile, 'FEEDBACK_RESOLVED', 'customerFeedback', f.id, `Resolved "${f.subject}"`);
-                    }}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white font-medium"
-                  >
-                    Mark Resolved
-                  </button>
-                </div>
-              </div>
-            ))}
+            <div className="px-5 py-3 text-sm font-semibold">Customer Inquiries, Price Quotes & Feedback</div>
+            {feedback.length === 0 ? (
+              <p className="p-6 text-center text-xs text-slate-500">No customer inquiries or support tickets submitted yet.</p>
+            ) : (
+              feedback.map((f) => {
+                const draftReply = feedbackReplyDrafts[f.id] ?? f.response ?? '';
+                return (
+                  <div key={f.id} className="p-4 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="space-y-1 flex-1 min-w-[240px]">
+                        <p className="font-semibold flex items-center gap-2">
+                          <span>{f.subject}</span>
+                          <span className="text-slate-400">({f.type})</span>
+                          {f.isDemo && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#082B59] text-[10px] font-semibold">DEMO</span>
+                          )}
+                        </p>
+                        <p className="text-[#293858] dark:text-slate-300">{f.message}</p>
+                        <p className="text-slate-400">
+                          From {f.customerName} · Status:{' '}
+                          <span className="font-semibold text-[#1178B9] capitalize">{f.status.replace('_', ' ')}</span>
+                        </p>
+                        {f.response && (
+                          <p className="mt-1.5 px-3 py-2 rounded-lg bg-[#EAF4FF]/60 dark:bg-[#082B59]/30 text-[#082B59] dark:text-[#EAF4FF]">
+                            <span className="font-semibold">Staff Response:</span> {f.response}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(onOpenDirectChat || onOpenCustomerChat) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const targetUser =
+                                users.find((u) => u.uid === f.customerUid) ||
+                                ({
+                                  uid: f.customerUid,
+                                  email: '',
+                                  fullName: f.customerName,
+                                  accountType: 'customer',
+                                  role: 'customer',
+                                  status: 'active',
+                                  availability: 'available',
+                                  createdAt: f.createdAt,
+                                  updatedAt: f.updatedAt,
+                                } as UserAccount);
+                              if (onOpenDirectChat) {
+                                onOpenDirectChat(targetUser, { subject: `Re: ${f.subject}` });
+                              } else {
+                                onOpenCustomerChat?.(targetUser);
+                              }
+                            }}
+                            className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF]"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5 text-[#1178B9]" /> Reply
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={callPhase !== 'idle'}
+                          onClick={() => {
+                            setTab('calls');
+                            startCall({ targetUid: f.customerUid, targetName: f.customerName, callType: 'audio' });
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF] disabled:opacity-40"
+                          title={`Voice call ${f.customerName}`}
+                        >
+                          <Phone className="w-3.5 h-3.5 text-[#1178B9]" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={callPhase !== 'idle'}
+                          onClick={() => {
+                            setTab('calls');
+                            startCall({ targetUid: f.customerUid, targetName: f.customerName, callType: 'video' });
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#082B59] hover:bg-[#1178B9] disabled:opacity-40 text-white"
+                          title={`Video call ${f.customerName}`}
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!profile || (!hasPermission(profile, 'orders', 'edit') && !hasPermission(profile, 'admin', 'manage'))) {
+                              setErrorMsg('Permission denied: cannot resolve support feedback.');
+                              return;
+                            }
+                            const trimmedReply = draftReply.trim();
+                            await updateDoc(doc(db, 'customerFeedback', f.id), {
+                              status: 'resolved',
+                              ...(trimmedReply ? { response: trimmedReply.slice(0, 2000) } : {}),
+                              respondedBy: profile.uid,
+                              updatedAt: new Date().toISOString(),
+                            });
+                            await createNotification(
+                              f.customerUid,
+                              'support',
+                              `Support Update: ${f.subject}`,
+                              trimmedReply || 'Your support inquiry has been marked as resolved by Seven Sunday PLC.',
+                              'support',
+                              f.id
+                            ).catch(() => {});
+                            await logAuditEvent(profile, 'FEEDBACK_RESOLVED', 'customerFeedback', f.id, `Resolved "${f.subject}"`);
+                            setNotice(`Support ticket "${f.subject}" resolved and customer notified.`);
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white font-medium"
+                        >
+                          Mark Resolved
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={draftReply}
+                        onChange={(e) => setFeedbackReplyDrafts((prev) => ({ ...prev, [f.id]: e.target.value }))}
+                        placeholder="Write a written response or price quote note for the customer..."
+                        className="flex-1 min-w-[220px] min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={!draftReply.trim()}
+                        onClick={async () => {
+                          if (!profile || (!hasPermission(profile, 'orders', 'edit') && !hasPermission(profile, 'admin', 'manage'))) {
+                            setErrorMsg('Permission denied: cannot respond to support ticket.');
+                            return;
+                          }
+                          const trimmed = draftReply.trim().slice(0, 2000);
+                          if (!trimmed) return;
+                          await updateDoc(doc(db, 'customerFeedback', f.id), {
+                            response: trimmed,
+                            status: f.status === 'open' ? 'in_review' : f.status,
+                            respondedBy: profile.uid,
+                            updatedAt: new Date().toISOString(),
+                          });
+                          await createNotification(
+                            f.customerUid,
+                            'support',
+                            `Response to: ${f.subject}`,
+                            trimmed.slice(0, 300),
+                            'support',
+                            f.id
+                          ).catch(() => {});
+                          await logAuditEvent(profile, 'FEEDBACK_RESPONDED', 'customerFeedback', f.id, `Responded to "${f.subject}"`);
+                          setNotice(`Response sent to ${f.customerName} for "${f.subject}".`);
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#1178B9] text-[#1178B9] hover:bg-[#EAF4FF] disabled:opacity-40 font-semibold"
+                      >
+                        Send Written Reply
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       )}
