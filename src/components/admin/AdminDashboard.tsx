@@ -73,6 +73,7 @@ import {
   UserAccount,
 } from '../../types/domain';
 import { DirectCallPanel } from '../calls/DirectCallPanel';
+import { ProductDetailModal } from '../customer/ProductDetailModal';
 import { DocumentPreviewModal } from '../shared/DocumentPreviewModal';
 import { SearchFilterSortBar } from '../shared/SearchFilterSortBar';
 import { AppDownloadsManager } from './AppDownloadsManager';
@@ -152,8 +153,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [specKey, setSpecKey] = useState('');
   const [specVal, setSpecVal] = useState('');
   const [prodDesc, setProdDesc] = useState('');
+  const [prodActive, setProdActive] = useState(true);
   const [prodUploading, setProdUploading] = useState(false);
+  const [prodSaving, setProdSaving] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [showCustomerPreview, setShowCustomerPreview] = useState(false);
+  const [previewSearch, setPreviewSearch] = useState('');
+  const [previewModalProduct, setPreviewModalProduct] = useState<Product | null>(null);
   const [notifyUsersOnSave, setNotifyUsersOnSave] = useState(true);
   const [notifyChannels, setNotifyChannels] = useState<BroadcastChannel[]>([
     'in_app',
@@ -199,8 +205,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const [prodSearch, setProdSearch] = useState('');
   const [prodActiveFilter, setProdActiveFilter] = useState('all');
-  const [prodSortBy, setProdSortBy] = useState<'name' | 'price' | 'stock'>('name');
-  const [prodSortDir, setProdSortDir] = useState<'asc' | 'desc'>('asc');
+  const [prodSortBy, setProdSortBy] = useState<'newest' | 'name' | 'price' | 'stock'>('newest');
+  const [prodSortDir, setProdSortDir] = useState<'asc' | 'desc'>('desc');
 
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
@@ -318,7 +324,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       })
       .sort((a, b) => {
         const cmp =
-          prodSortBy === 'price'
+          prodSortBy === 'newest'
+            ? (a.createdAt || '').localeCompare(b.createdAt || '')
+            : prodSortBy === 'price'
             ? a.price - b.price
             : prodSortBy === 'stock'
             ? a.stock - b.stock
@@ -552,29 +560,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setErrorMsg('Permission denied: cannot manage product categories.');
       return;
     }
-    const now = new Date().toISOString();
-    const slug = catName
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '') || `cat-${Date.now()}`;
-    await addDoc(collection(db, 'productCategories'), {
-      name: catName.trim().slice(0, 100),
-      slug: slug.slice(0, 100),
-      ...(catDesc.trim() ? { description: catDesc.trim().slice(0, 600) } : {}),
-      ...(catImageUrl.trim() ? { imageUrl: catImageUrl.trim().slice(0, 500) } : {}),
-      sortOrder: productCategories.length + 1,
-      active: true,
-      createdBy: profile.uid,
-      isDemo: false,
-      createdAt: now,
-      updatedAt: now,
-    });
-    await logAuditEvent(profile, 'PRODUCT_CATEGORY_CREATED', 'productCategory', slug, catName.trim());
-    setCatName('');
-    setCatDesc('');
-    setCatImageUrl('');
-    setNotice('Product category created.');
+    try {
+      const now = new Date().toISOString();
+      const slug =
+        catName
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '') || `cat-${Date.now()}`;
+      await addDoc(collection(db, 'productCategories'), {
+        name: catName.trim().slice(0, 100),
+        slug: slug.slice(0, 100),
+        ...(catDesc.trim() ? { description: catDesc.trim().slice(0, 600) } : {}),
+        ...(catImageUrl.trim() ? { imageUrl: catImageUrl.trim().slice(0, 500) } : {}),
+        sortOrder: productCategories.length + 1,
+        active: true,
+        createdBy: profile.uid,
+        isDemo: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await logAuditEvent(profile, 'PRODUCT_CATEGORY_CREATED', 'productCategory', slug, catName.trim());
+      setCatName('');
+      setCatDesc('');
+      setCatImageUrl('');
+      setNotice('Product category created.');
+    } catch (err) {
+      showError(err);
+    }
   };
 
   const handleUploadCategoryImage = async (file: File) => {
@@ -635,6 +648,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSpecKey('');
     setSpecVal('');
     setProdDesc('');
+    setProdActive(true);
     setNotifyUsersOnSave(true);
     setNotifyCustomMsg('');
   };
@@ -655,6 +669,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setProdGallery(p.galleryImages || []);
     setProdSpecs(p.specifications || []);
     setProdDesc(p.description || '');
+    setProdActive(p.active !== false);
     setNotifyUsersOnSave(false);
   };
 
@@ -694,12 +709,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!profile) return;
     setErrorMsg(null);
+    setNotice(null);
     const permAction = editingProduct ? 'edit' : 'create';
     if (!hasPermission(profile, 'products', permAction) && !hasPermission(profile, 'admin', 'manage')) {
       setErrorMsg(`Permission denied: cannot ${permAction} catalog products.`);
       return;
     }
-    if (!prodName.trim() || !prodSku.trim()) return;
+    if (!prodName.trim() || !prodSku.trim()) {
+      setErrorMsg('Product name and SKU are required.');
+      return;
+    }
     const isContactPrice = prodContactForPrice || prodPrice.trim() === '';
     const parsedPrice = isContactPrice ? 0 : Number(prodPrice);
     const parsedStock = Number(prodStock);
@@ -707,8 +726,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setErrorMsg('Product price and stock must be valid non-negative numbers.');
       return;
     }
+
     const matchedCat = productCategories.find((c) => c.name.toLowerCase() === prodCategory.trim().toLowerCase());
     const now = new Date().toISOString();
+    const sanitizedGallery = prodGallery
+      .map((u) => String(u || '').trim().slice(0, 500))
+      .filter(Boolean)
+      .slice(0, 12);
+    const sanitizedSpecs = prodSpecs
+      .filter((s) => s && s.key?.trim() && s.value?.trim())
+      .map((s) => ({ key: s.key.trim().slice(0, 80), value: s.value.trim().slice(0, 160) }))
+      .slice(0, 40);
+
     const payload = {
       name: prodName.trim().slice(0, 160),
       sku: prodSku.trim().toUpperCase().slice(0, 64),
@@ -716,45 +745,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ...(matchedCat ? { categoryId: matchedCat.id } : {}),
       description: prodDesc.trim().slice(0, 2000),
       unit: prodUnit.trim().slice(0, 40) || 'Piece',
-      specifications: prodSpecs.slice(0, 40),
+      specifications: sanitizedSpecs,
       price: parsedPrice,
       contactForPrice: isContactPrice,
       currency: 'ETB',
       stock: parsedStock,
       availabilityStatus: prodAvail,
       imageUrl: (prodImageUrl.trim() || '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png').slice(0, 500),
-      galleryImages: prodGallery.slice(0, 12),
-      active: editingProduct ? editingProduct.active : true,
+      galleryImages: sanitizedGallery,
+      active: prodActive,
       createdBy: editingProduct ? editingProduct.createdBy : profile.uid,
       isDemo: editingProduct ? Boolean(editingProduct.isDemo) : false,
       createdAt: editingProduct ? editingProduct.createdAt : now,
       updatedAt: now,
     };
 
-    if (editingProduct) {
-      await setDoc(doc(db, 'products', editingProduct.id), payload, { merge: true });
-      await logAuditEvent(profile, 'PRODUCT_UPDATED', 'product', editingProduct.id, `Updated ${payload.name} (${payload.sku})`);
-      if (notifyUsersOnSave && notifyChannels.length > 0) {
-        const rep = await broadcastProductAlert({ id: editingProduct.id, ...payload });
-        setNotice(
-          `Updated ${payload.name} and notified ${rep?.inAppSaved ?? 0} user(s) across selected channels.`
-        );
+    setProdSaving(true);
+    try {
+      let savedProductId = editingProduct?.id || '';
+      if (editingProduct) {
+        await setDoc(doc(db, 'products', editingProduct.id), payload, { merge: true });
+        await logAuditEvent(profile, 'PRODUCT_UPDATED', 'product', editingProduct.id, `Updated ${payload.name} (${payload.sku})`).catch(() => {});
       } else {
-        setNotice(`Updated ${payload.name}.`);
+        const docRef = await addDoc(collection(db, 'products'), payload);
+        savedProductId = docRef.id || payload.sku;
+        await logAuditEvent(profile, 'PRODUCT_CREATED', 'product', savedProductId, payload.name).catch(() => {});
       }
-    } else {
-      const docRef = await addDoc(collection(db, 'products'), payload);
-      await logAuditEvent(profile, 'PRODUCT_CREATED', 'product', docRef.id || payload.sku, payload.name);
-      if (notifyUsersOnSave && notifyChannels.length > 0) {
-        const rep = await broadcastProductAlert({ id: docRef.id, ...payload });
-        setNotice(
-          `Product published and notifications dispatched (${rep?.inAppSaved ?? 0} in-app alerts saved across ${rep?.totalRecipients ?? 0} active user(s)).`
-        );
+
+      if (notifyUsersOnSave && notifyChannels.length > 0 && payload.active) {
+        try {
+          const rep = await broadcastProductAlert({ id: savedProductId, ...payload });
+          setNotice(
+            editingProduct
+              ? `Updated ${payload.name} and notified ${rep?.inAppSaved ?? 0} user(s) across selected channels.`
+              : `Product published to customer side and notifications dispatched (${rep?.inAppSaved ?? 0} in-app alerts saved across ${rep?.totalRecipients ?? 0} active user(s)).`
+          );
+        } catch (broadcastErr) {
+          const msg = broadcastErr instanceof Error ? broadcastErr.message : 'Notification delivery failed.';
+          setNotice(
+            `${editingProduct ? 'Updated' : 'Published'} ${payload.name} to customer catalog (notification warning: ${msg}).`
+          );
+        }
       } else {
-        setNotice('Product published to 7Sunday Ethiopia catalog.');
+        setNotice(
+          payload.active
+            ? `${editingProduct ? 'Updated' : 'Published'} ${payload.name} — live on customer side now.`
+            : `${editingProduct ? 'Updated' : 'Saved'} ${payload.name} as hidden draft (toggle Activate to show on customer side).`
+        );
       }
+      resetProductForm();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setProdSaving(false);
     }
-    resetProductForm();
   };
 
   const handleRecordManualTransaction = async (e: React.FormEvent) => {
@@ -1737,8 +1781,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 )}
               </div>
 
-              <button type="submit" className="w-full min-h-[42px] rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white py-2 text-xs font-semibold">
-                {editingProduct ? 'Save Product Changes' : 'Publish Product'}
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs cursor-pointer">
+                <span className="font-medium text-[#15243A] dark:text-slate-100">
+                  Visible on Customer Side (Active)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={prodActive}
+                  onChange={(e) => setProdActive(e.target.checked)}
+                  className="rounded border-slate-300 text-[#1178B9]"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={prodSaving || prodUploading}
+                className="w-full min-h-[42px] rounded-lg bg-[#1178B9] hover:bg-[#0D6096] disabled:opacity-50 text-white py-2 text-xs font-semibold"
+              >
+                {prodSaving
+                  ? editingProduct
+                    ? 'Saving Changes...'
+                    : 'Publishing Product...'
+                  : editingProduct
+                  ? 'Save Product Changes'
+                  : 'Publish Product'}
               </button>
             </form>
 
@@ -1806,6 +1872,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               )}
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-500">
+                  Live on Customer Side: <strong className="text-[#082B59] dark:text-[#EAF4FF]">{products.filter((p) => p.active && (showDemoData || !p.isDemo)).length}</strong> product(s)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomerPreview(true)}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#1178B9]/40 bg-[#EAF4FF] hover:bg-[#1178B9] hover:text-white text-[#082B59] text-xs font-semibold transition-colors"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Preview Customer Storefront
+                </button>
+              </div>
+
               <SearchFilterSortBar
                 search={prodSearch}
                 onSearchChange={setProdSearch}
@@ -1824,6 +1904,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   },
                 ]}
                 sortOptions={[
+                  { label: 'Newest', value: 'newest' },
                   { label: 'Name', value: 'name' },
                   { label: 'Price', value: 'price' },
                   { label: 'Stock', value: 'stock' },
@@ -1846,12 +1927,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           src={p.imageUrl || '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png'}
                           alt={p.name}
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png';
+                          }}
                           className="w-12 h-12 rounded-lg object-cover bg-[#F3F5F8] dark:bg-slate-800 shrink-0"
                         />
                         <div className="min-w-0">
                           <p className="text-sm font-semibold flex items-center gap-2 flex-wrap">
                             <span>{p.name}</span>
                             <span className="font-mono text-xs text-slate-400">({p.sku})</span>
+                            {p.active ? (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                                LIVE ON CUSTOMER SIDE
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                HIDDEN FROM CUSTOMERS
+                              </span>
+                            )}
                             {p.isDemo && (
                               <span className="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#082B59] text-[10px] font-semibold">DEMO</span>
                             )}
@@ -1872,20 +1966,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           type="button"
                           disabled={broadcastingProductId === p.id}
                           onClick={async () => {
-                            const rep = await broadcastProductAlert({
-                              id: p.id,
-                              name: p.name,
-                              sku: p.sku,
-                              category: p.category,
-                              price: p.price ?? 0,
-                              contactForPrice: p.contactForPrice,
-                              currency: p.currency,
-                              unit: p.unit,
-                              description: p.description,
-                              imageUrl: p.imageUrl,
-                            });
-                            if (rep) {
-                              setNotice(`Sent product announcement for ${p.name} to ${rep.inAppSaved} app user(s).`);
+                            try {
+                              const rep = await broadcastProductAlert({
+                                id: p.id,
+                                name: p.name,
+                                sku: p.sku,
+                                category: p.category,
+                                price: p.price ?? 0,
+                                contactForPrice: p.contactForPrice,
+                                currency: p.currency,
+                                unit: p.unit,
+                                description: p.description,
+                                imageUrl: p.imageUrl,
+                              });
+                              if (rep) {
+                                setNotice(`Sent product announcement for ${p.name} to ${rep.inAppSaved} app user(s).`);
+                              }
+                            } catch (err) {
+                              showError(err);
                             }
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#EAF4FF] hover:bg-[#1178B9] hover:text-white text-[#082B59] font-medium disabled:opacity-50"
@@ -1907,8 +2005,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setErrorMsg('Permission denied: cannot modify catalog status.');
                               return;
                             }
-                            await updateDoc(doc(db, 'products', p.id), { active: !p.active, updatedAt: new Date().toISOString() });
-                            await logAuditEvent(profile, 'PRODUCT_VISIBILITY_TOGGLED', 'product', p.id, `${p.sku} active=${!p.active}`);
+                            try {
+                              await updateDoc(doc(db, 'products', p.id), { active: !p.active, updatedAt: new Date().toISOString() });
+                              await logAuditEvent(profile, 'PRODUCT_VISIBILITY_TOGGLED', 'product', p.id, `${p.sku} active=${!p.active}`).catch(() => {});
+                              setNotice(`${p.name} is now ${!p.active ? 'live on the customer side' : 'hidden from customers'}.`);
+                            } catch (err) {
+                              showError(err);
+                            }
                           }}
                           className="px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF]"
                         >
@@ -1921,8 +2024,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setErrorMsg('Permission denied: cannot delete catalog items.');
                               return;
                             }
-                            await deleteDoc(doc(db, 'products', p.id));
-                            await logAuditEvent(profile, 'PRODUCT_DELETED', 'product', p.id, `Deleted ${p.name} (${p.sku})`, 'warning');
+                            try {
+                              await deleteDoc(doc(db, 'products', p.id));
+                              await logAuditEvent(profile, 'PRODUCT_DELETED', 'product', p.id, `Deleted ${p.name} (${p.sku})`, 'warning').catch(() => {});
+                              setNotice(`Removed ${p.name} from catalog.`);
+                            } catch (err) {
+                              showError(err);
+                            }
                           }}
                           className="text-red-600 p-1"
                         >
@@ -1935,6 +2043,107 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Live Customer Storefront Preview Modal */}
+          {showCustomerPreview && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Customer Storefront Preview"
+              className="fixed inset-0 z-50 bg-[#082B59]/70 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+            >
+              <div className="w-full max-w-5xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-[#15243A] dark:text-slate-100">
+                      Customer Storefront Preview (Live Database View)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Exactly what verified customers see on their Home & All Products pages.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={previewSearch}
+                      onChange={(e) => setPreviewSearch(e.target.value)}
+                      placeholder="Filter preview..."
+                      className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomerPreview(false)}
+                      aria-label="Close storefront preview"
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {products
+                    .filter((p) => {
+                      if (!p.active) return false;
+                      if (!showDemoData && p.isDemo) return false;
+                      const term = previewSearch.trim().toLowerCase();
+                      if (!term) return true;
+                      return (
+                        p.name.toLowerCase().includes(term) ||
+                        p.sku.toLowerCase().includes(term) ||
+                        p.category.toLowerCase().includes(term)
+                      );
+                    })
+                    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+                    .map((p) => (
+                      <div
+                        key={`preview_${p.id}`}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F5F8FC] dark:bg-slate-950 overflow-hidden flex flex-col justify-between"
+                      >
+                        <img
+                          src={p.imageUrl || '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png'}
+                          alt={p.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png';
+                          }}
+                          className="w-full h-40 object-cover bg-white dark:bg-slate-900"
+                        />
+                        <div className="p-3.5 space-y-2">
+                          <p className="text-[11px] font-mono text-slate-500">{p.category} · {p.sku}</p>
+                          <p className="text-sm font-bold text-[#15243A] dark:text-slate-100">{p.name}</p>
+                          <div className="flex items-center justify-between pt-1">
+                            <span className="text-xs font-bold text-[#082B59] dark:text-[#EAF4FF]">
+                              {p.contactForPrice ? 'Contact for Price' : `${p.currency} ${(p.price ?? 0).toFixed(2)}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewModalProduct(p)}
+                              className="text-xs font-semibold text-[#1178B9] hover:underline"
+                            >
+                              Inspect Details
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <ProductDetailModal
+            product={previewModalProduct}
+            onClose={() => setPreviewModalProduct(null)}
+            onAddToCart={() => {
+              setPreviewModalProduct(null);
+              setNotice('Customer Add to Cart verified in preview.');
+            }}
+            onContactForPrice={() => {
+              setPreviewModalProduct(null);
+              setNotice('Customer Contact for Price verified in preview.');
+            }}
+          />
         </div>
       )}
 

@@ -163,11 +163,19 @@ export const EmployeeWorkspace: React.FC<{ initialJoinCode?: string | null }> = 
           (err) => handleFirestoreError(err, OperationType.LIST, 'users')
         )
       );
+    }
+
+    if (canAdmin || canSupportOrOrders) {
       unsubs.push(
         onSnapshot(
           collection(db, 'products'),
-          (snap) => setProducts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))),
-          (err) => handleFirestoreError(err, OperationType.LIST, 'products')
+          (snap) =>
+            setProducts(
+              snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+                .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+            ),
+          (err) => console.error('EmployeeWorkspace products listener error:', err)
         )
       );
     }

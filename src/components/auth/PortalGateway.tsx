@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import {
   ArrowRight,
   Building2,
@@ -8,7 +9,9 @@ import {
   Lock,
   LogOut,
   Mail,
+  Package,
   RefreshCw,
+  Search,
   Shield,
   ShoppingBag,
   Smartphone,
@@ -18,6 +21,9 @@ import {
 } from 'lucide-react';
 import { PortalIntent, useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { db } from '../../lib/firebase';
+import { Product } from '../../types/domain';
+import { ProductDetailModal } from '../customer/ProductDetailModal';
 import { PWAInstallButton } from '../shared/PWAComponents';
 
 interface PortalGatewayProps {
@@ -56,6 +62,11 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [showDemoCatalog, setShowDemoCatalog] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState('all');
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
   const [emailActionResult, setEmailActionResult] = useState<{
     kind: 'verify' | 'reset' | 'unsubscribe';
@@ -140,6 +151,80 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({
         .catch(() => {});
     }
   }, []);
+
+  useEffect(() => {
+    const unsubProd = onSnapshot(
+      query(collection(db, 'products'), where('active', '==', true)),
+      (snap) => {
+        const docs = Array.isArray(snap?.docs) ? snap.docs : [];
+        setCatalogProducts(
+          docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        );
+      },
+      () => {}
+    );
+    const unsubSettings = onSnapshot(
+      doc(db, 'publicConfig', 'appSettings'),
+      (snap) => {
+        if (snap && typeof snap.exists === 'function' && snap.exists()) {
+          setShowDemoCatalog(Boolean(snap.data()?.showDemoData));
+        }
+      },
+      () => {}
+    );
+    return () => {
+      unsubProd();
+      unsubSettings();
+    };
+  }, []);
+
+  const visibleCatalogProducts = useMemo(() => {
+    const term = catalogSearch.trim().toLowerCase();
+    return catalogProducts.filter((p) => {
+      if (p.active === false) return false;
+      if (!showDemoCatalog && p.isDemo) return false;
+      if (catalogCategory !== 'all' && (p.category || '').toLowerCase() !== catalogCategory.toLowerCase()) return false;
+      if (
+        term &&
+        !p.name.toLowerCase().includes(term) &&
+        !p.sku.toLowerCase().includes(term) &&
+        !(p.category || '').toLowerCase().includes(term) &&
+        !(p.description || '').toLowerCase().includes(term)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [catalogProducts, showDemoCatalog, catalogSearch, catalogCategory]);
+
+  const catalogCategories = useMemo(
+    () => [
+      'all',
+      ...Array.from(
+        new Set(
+          catalogProducts
+            .filter((p) => p.active !== false && (showDemoCatalog || !p.isDemo))
+            .map((p) => p.category || 'General')
+        )
+      ),
+    ],
+    [catalogProducts, showDemoCatalog]
+  );
+
+  const promptCustomerSignIn = (product: Product, intentLabel: 'order' | 'quote') => {
+    setActivePortal('customer');
+    setAuthMode('signin');
+    setNotice(
+      intentLabel === 'quote'
+        ? `Sign in or register as a Customer above to request a custom quote for ${product.name} (${product.sku}).`
+        : `Sign in or register as a Customer above to add ${product.name} (${product.sku}) to your cart.`
+    );
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const handlePortalSwitch = (intent: PortalIntent) => {
     setActivePortal(intent);
@@ -354,6 +439,9 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({
             </a>
             <a href="#portals" onClick={() => handlePortalSwitch('admin')} className="hover:text-[#087CEB] transition-colors whitespace-nowrap shrink-0">
               Administration
+            </a>
+            <a href="#public-catalog" className="hover:text-[#087CEB] transition-colors whitespace-nowrap shrink-0">
+              Products
             </a>
             <a href="#capabilities" className="hover:text-[#087CEB] transition-colors whitespace-nowrap shrink-0">
               Capabilities
@@ -725,7 +813,139 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Live Published Customer Product Catalog Showcase */}
+        <section id="public-catalog" className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#1178B9]">
+                  Seven Sunday Manufacturing &amp; Trading PLC
+                </p>
+                <h2 className="text-2xl font-bold text-[#15243A] dark:text-white mt-1">
+                  7Sunday Ethiopia Product Catalog
+                </h2>
+                <p className="text-xs sm:text-sm text-[#293858]/80 dark:text-slate-400 mt-1">
+                  Live products published by Seven Sunday administration. Inspect specifications or sign in to the Customer Portal to order.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Search catalog products..."
+                    aria-label="Search storefront products"
+                    className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs"
+                  />
+                </div>
+                <select
+                  value={catalogCategory}
+                  onChange={(e) => setCatalogCategory(e.target.value)}
+                  aria-label="Filter storefront by category"
+                  className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-1.5 text-xs"
+                >
+                  {catalogCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c === 'all' ? 'All Categories' : c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {visibleCatalogProducts.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F5F8FC] dark:bg-slate-950 p-10 text-center space-y-2">
+                <Package className="w-7 h-7 text-[#1178B9] mx-auto" />
+                <p className="text-sm font-semibold text-[#15243A] dark:text-slate-100">
+                  No matching active products published yet
+                </p>
+                <p className="text-xs text-slate-500">
+                  Products posted in Administration appear here and in the Customer Portal automatically.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                {visibleCatalogProducts.slice(0, 12).map((p) => (
+                  <div
+                    key={p.id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F5F8FC] dark:bg-slate-900 overflow-hidden flex flex-col justify-between shadow-sm hover:border-[#1178B9]/60 transition-colors"
+                  >
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProduct(p)}
+                        className="w-full block text-left"
+                      >
+                        <img
+                          src={p.imageUrl || '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png'}
+                          alt={p.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png';
+                          }}
+                          className="w-full h-44 object-cover bg-white dark:bg-slate-800"
+                        />
+                      </button>
+                      <div className="p-4 space-y-1.5">
+                        <p className="text-[11px] font-mono text-slate-500 truncate">
+                          {p.category} · {p.sku}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProduct(p)}
+                          className="text-left block w-full"
+                        >
+                          <h3 className="text-sm font-bold text-[#15243A] dark:text-slate-100 hover:text-[#1178B9]">
+                            {p.name}
+                          </h3>
+                        </button>
+                        {p.description && <p className="text-xs text-slate-500 line-clamp-2">{p.description}</p>}
+                      </div>
+                    </div>
+
+                    <div className="px-4 py-3 border-t border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900/80 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#082B59] dark:text-[#EAF4FF] tabular-nums">
+                          {p.contactForPrice ? 'Contact for Price' : `${p.currency} ${(p.price ?? 0).toFixed(2)}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProduct(p)}
+                          className="text-xs font-medium text-[#1178B9] hover:underline"
+                        >
+                          View Details
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => promptCustomerSignIn(p, p.contactForPrice ? 'quote' : 'order')}
+                        className={`w-full min-h-[36px] rounded-lg text-xs font-semibold text-white transition-colors ${
+                          p.contactForPrice
+                            ? 'bg-[#082B59] hover:bg-[#1178B9]'
+                            : 'bg-[#1178B9] hover:bg-[#0D6096]'
+                        }`}
+                      >
+                        {p.contactForPrice ? 'Sign In · Contact for Price' : 'Sign In to Order'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       </main>
+
+      <ProductDetailModal
+        product={selectedProduct}
+        onClose={() => setSelectedProduct(null)}
+        onAddToCart={(p) => promptCustomerSignIn(p, 'order')}
+        onContactForPrice={(p) => promptCustomerSignIn(p, 'quote')}
+      />
 
       {/* Official Brand Footer (#293858) */}
       <footer className="bg-[#293858] text-white border-t border-[#082B59]">

@@ -34,7 +34,7 @@ import { useDirectCall } from '../../context/DirectCallContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { downloadFinancialReceiptPDF, downloadOrderInvoicePDF, ORDER_STATUS_LABELS } from '../../lib/exportUtils';
-import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { db } from '../../lib/firebase';
 import {
   logAuditEvent,
   placeOrderWithTransaction,
@@ -116,7 +116,7 @@ export const CustomerPortal: React.FC = () => {
   const [catFilter, setCatFilter] = useState('all');
   const [availFilter, setAvailFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
-  const [prodSort, setProdSort] = useState<'name' | 'price_asc' | 'price_desc'>('name');
+  const [prodSort, setProdSort] = useState<'newest' | 'name' | 'price_asc' | 'price_desc'>('newest');
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [cardQuantities, setCardQuantities] = useState<Record<string, number>>({});
 
@@ -216,10 +216,19 @@ export const CustomerPortal: React.FC = () => {
 
   useEffect(() => {
     if (!profile) return;
+    const handleListenerErr = (label: string) => (err: unknown) => {
+      console.error(`CustomerPortal ${label} listener error:`, err);
+      setFormError((prev) => prev || `Unable to sync ${label}. Please refresh or verify connection.`);
+    };
     const unsubProd = onSnapshot(
       query(collection(db, 'products'), where('active', '==', true)),
-      (snap) => setProducts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))),
-      (err) => handleFirestoreError(err, OperationType.LIST, 'products')
+      (snap) =>
+        setProducts(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        ),
+      handleListenerErr('products')
     );
     const unsubCats = onSnapshot(
       query(collection(db, 'productCategories'), where('active', '==', true)),
@@ -267,7 +276,7 @@ export const CustomerPortal: React.FC = () => {
         setOrders(list);
         if (list.length > 0 && !trackedOrderId) setTrackedOrderId(list[0].id);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'orders')
+      handleListenerErr('orders')
     );
     const unsubTx = onSnapshot(
       query(collection(db, 'financialTransactions'), where('customerUid', '==', profile.uid)),
@@ -277,12 +286,12 @@ export const CustomerPortal: React.FC = () => {
             .map((d) => ({ id: d.id, ...(d.data() as Omit<FinancialTransaction, 'id'>) }))
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         ),
-      (err) => handleFirestoreError(err, OperationType.LIST, 'financialTransactions')
+      handleListenerErr('financialTransactions')
     );
     const unsubFb = onSnapshot(
       query(collection(db, 'customerFeedback'), where('customerUid', '==', profile.uid)),
       (snap) => setFeedback(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CustomerFeedback, 'id'>) }))),
-      (err) => handleFirestoreError(err, OperationType.LIST, 'customerFeedback')
+      handleListenerErr('customerFeedback')
     );
     const unsubNotif = onSnapshot(
       query(collection(db, 'notifications'), where('targetUid', '==', profile.uid)),
@@ -292,7 +301,7 @@ export const CustomerPortal: React.FC = () => {
             .map((d) => ({ id: d.id, ...(d.data() as Omit<NotificationItem, 'id'>) }))
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         ),
-      (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+      handleListenerErr('notifications')
     );
     const unsubSettings = onSnapshot(doc(db, 'publicConfig', 'appSettings'), (snap) => {
       if (snap.exists()) setShowDemoData(Boolean(snap.data().showDemoData));
@@ -362,7 +371,7 @@ export const CustomerPortal: React.FC = () => {
   }, [wsSubscribe]);
 
   const activeCatalogProducts = useMemo(
-    () => products.filter((p) => showDemoData || !p.isDemo),
+    () => products.filter((p) => p.active !== false && (showDemoData || !p.isDemo)),
     [products, showDemoData]
   );
 
@@ -418,6 +427,7 @@ export const CustomerPortal: React.FC = () => {
         return true;
       })
       .sort((a, b) => {
+        if (prodSort === 'newest') return (b.createdAt || '').localeCompare(a.createdAt || '');
         if (prodSort === 'price_asc') return (a.price ?? 0) - (b.price ?? 0);
         if (prodSort === 'price_desc') return (b.price ?? 0) - (a.price ?? 0);
         return a.name.localeCompare(b.name);
@@ -1272,6 +1282,10 @@ export const CustomerPortal: React.FC = () => {
                             src={p.imageUrl || '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png'}
                             alt={p.name}
                             referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src =
+                                '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png';
+                            }}
                             className="w-16 h-16 rounded-lg object-cover bg-[#F3F5F8] dark:bg-slate-800 shrink-0"
                           />
                           <div className="min-w-0 flex-1 space-y-1">
@@ -1350,6 +1364,7 @@ export const CustomerPortal: React.FC = () => {
                     <option value="all">All Availability</option>
                     <option value="in_stock">In Stock</option>
                     <option value="low_stock">Low Stock</option>
+                    <option value="out_of_stock">Out of Stock</option>
                     <option value="preorder">Pre-Order</option>
                   </select>
                   <select
@@ -1358,6 +1373,7 @@ export const CustomerPortal: React.FC = () => {
                     aria-label="Sort products"
                     className="min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-1.5 text-xs"
                   >
+                    <option value="newest">Sort: Newest First</option>
                     <option value="name">Sort: Name (A-Z)</option>
                     <option value="price_asc">Price: Low to High</option>
                     <option value="price_desc">Price: High to Low</option>
@@ -1402,6 +1418,10 @@ export const CustomerPortal: React.FC = () => {
                               src={p.imageUrl || '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png'}
                               alt={p.name}
                               referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src =
+                                  '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png';
+                              }}
                               className="w-full h-48 object-cover bg-[#F3F5F8] dark:bg-slate-800"
                             />
                             {(p.galleryImages?.length || 0) > 0 && (
@@ -1549,6 +1569,10 @@ export const CustomerPortal: React.FC = () => {
                           src={cat.imageUrl || '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png'}
                           alt={cat.name}
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png';
+                          }}
                           className="w-full h-full object-cover"
                         />
                       </div>
@@ -1609,6 +1633,10 @@ export const CustomerPortal: React.FC = () => {
                               src={item.imageUrl || '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png'}
                               alt={item.name}
                               referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src =
+                                  '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png';
+                              }}
                               className="w-14 h-14 rounded-lg object-cover bg-[#F3F5F8] dark:bg-slate-800 shrink-0"
                             />
                             <div className="min-w-0">

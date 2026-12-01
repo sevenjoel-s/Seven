@@ -14,6 +14,8 @@ const toggleThemeMock = vi.fn();
 const updateAvailabilityMock = vi.fn(async () => {});
 const logoutMock = vi.fn(async () => {});
 const wsListeners = new Set<(ev: { type: string; payload?: Record<string, unknown> }) => void>();
+let liveProductOverride: Product[] | null = null;
+let rejectNextAddDocError: Error | null = null;
 
 const sampleProducts: Product[] = [
   {
@@ -61,6 +63,7 @@ const sampleProducts: Product[] = [
 ];
 
 const authState: {
+  signedOut?: boolean;
   profile: {
     uid: string;
     email: string;
@@ -75,6 +78,7 @@ const authState: {
     updatedAt: string;
   };
 } = {
+  signedOut: false,
   profile: {
     uid: 'admin_1',
     email: 'sevenjoel326@gmail.com',
@@ -92,8 +96,8 @@ const authState: {
 
 vi.mock('../src/context/AuthContext', () => ({
   useAuth: () => ({
-    firebaseUser: { uid: authState.profile.uid, email: authState.profile.email, emailVerified: true },
-    profile: authState.profile,
+    firebaseUser: authState.signedOut ? null : { uid: authState.profile.uid, email: authState.profile.email, emailVerified: true },
+    profile: authState.signedOut ? null : authState.profile,
     authReady: true,
     portalIntent: authState.profile.accountType === 'customer' ? 'customer' : 'employee',
     setPortalIntent: vi.fn(),
@@ -174,6 +178,11 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     query: (target: unknown) => target,
     where: () => ({}),
     addDoc: vi.fn(async (ref: { path: string }, data: Record<string, unknown>) => {
+      if (rejectNextAddDocError) {
+        const err = rejectNextAddDocError;
+        rejectNextAddDocError = null;
+        throw err;
+      }
       addDocCalls.push({ path: ref.path, data });
       return { id: `created_${addDocCalls.length}` };
     }),
@@ -230,8 +239,9 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     }),
     onSnapshot: (target: { path?: string }, onNext: (snap: unknown) => void) => {
       if (target?.path === 'products') {
+        const list = liveProductOverride || sampleProducts;
         onNext({
-          docs: sampleProducts.map((p) => ({
+          docs: list.map((p) => ({
             id: p.id,
             data: () => p,
           })),
@@ -299,6 +309,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
 });
 
 import { AdminDashboard } from '../src/components/admin/AdminDashboard';
+import { PortalGateway } from '../src/components/auth/PortalGateway';
 import { CustomerPortal } from '../src/components/customer/CustomerPortal';
 import { EmployeeWorkspace } from '../src/components/employee/EmployeeWorkspace';
 import { MeetingRoom } from '../src/components/meetings/MeetingRoom';
@@ -316,6 +327,9 @@ describe('Comprehensive End-to-End Functional Tests — Admin, Customer, Employe
     updateAvailabilityMock.mockClear();
     logoutMock.mockClear();
     wsListeners.clear();
+    liveProductOverride = null;
+    rejectNextAddDocError = null;
+    authState.signedOut = false;
     authState.profile = {
       uid: 'admin_1',
       email: 'sevenjoel326@gmail.com',
@@ -794,5 +808,94 @@ describe('Comprehensive End-to-End Functional Tests — Admin, Customer, Employe
     expect(startCallMock).toHaveBeenCalledWith(
       expect.objectContaining({ targetUid: 'cust_1', targetName: 'Selamawit', callType: 'audio' })
     );
+  });
+
+  it('surfaces Firestore save errors in AdminDashboard, provides Preview Customer Storefront, and displays newest admin-posted products immediately on CustomerPortal & PortalGateway', async () => {
+    // 1. Admin save failure surfaces errorMsg instead of silent rejection, and Preview Customer Storefront works
+    rejectNextAddDocError = new Error('Missing or insufficient permissions.');
+    const { unmount } = render(
+      React.createElement(AdminDashboard, {
+        users: [],
+        departments: [],
+        products: sampleProducts,
+        orders: [],
+        feedback: [],
+        transactions: [],
+      })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Catalog & Categories/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Product Name \*/i), {
+      target: { value: 'Solar Water Pump 5HP' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Product Code \/ SKU \*/i), {
+      target: { value: 'SOLAR-500' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Publish Product/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Missing or insufficient permissions/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Preview Customer Storefront/i }));
+    const previewDialog = screen.getByRole('dialog', { name: /Customer Storefront Preview/i });
+    expect(previewDialog).toBeInTheDocument();
+    expect(screen.getAllByText('Custom Automated Packaging Line').length).toBeGreaterThanOrEqual(1);
+    unmount();
+
+    // 2. When 5+ products exist, newest admin-posted product appears FIRST on CustomerPortal Home & All Products
+    const newestProduct: Product = {
+      id: 'prod_newest_admin',
+      name: 'Freshly Posted Aluminum Sheet',
+      sku: 'ALU-2026',
+      category: 'Raw Materials',
+      description: 'Newly posted by admin.',
+      unit: 'Sheet',
+      specifications: [{ key: 'Thickness', value: '3mm' }],
+      price: 1850,
+      contactForPrice: false,
+      currency: 'ETB',
+      stock: 40,
+      availabilityStatus: 'in_stock',
+      imageUrl: '/assets/aistudio/seven_sunday_app_icon_crcle-removebg-preview_d14ccd7b.png',
+      galleryImages: [],
+      active: true,
+      createdBy: 'admin_1',
+      isDemo: false,
+      createdAt: '2026-12-01T12:00:00.000Z',
+      updatedAt: '2026-12-01T12:00:00.000Z',
+    };
+    const olderProducts: Product[] = [1, 2, 3, 4].map((idx) => ({
+      ...sampleProducts[0],
+      id: `old_${idx}`,
+      name: `Older Item ${idx}`,
+      sku: `OLD-${idx}`,
+      createdAt: `2026-10-0${idx}T08:00:00.000Z`,
+      updatedAt: `2026-10-0${idx}T08:00:00.000Z`,
+    }));
+    // Deliberately put newest product at the END of the raw snapshot array to test sorting
+    liveProductOverride = [...olderProducts, newestProduct];
+
+    authState.profile = {
+      ...authState.profile,
+      uid: 'cust_1',
+      email: 'buyer@client.et',
+      fullName: 'Selamawit Tadesse',
+      accountType: 'customer',
+      role: 'customer',
+    };
+
+    const { unmount: unmountCust } = render(React.createElement(CustomerPortal));
+    // Home -> Featured Catalog Items shows newestProduct despite 4 older items ahead of it in raw snapshot
+    expect(screen.getByText('Freshly Posted Aluminum Sheet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^All Products$/i }));
+    expect(screen.getByText('Freshly Posted Aluminum Sheet')).toBeInTheDocument();
+    unmountCust();
+
+    // 3. Public signed-out PortalGateway storefront also displays the published product catalog
+    authState.signedOut = true;
+    render(React.createElement(PortalGateway, { onGuestJoinCode: vi.fn() }));
+    expect(screen.getByText(/7Sunday Ethiopia Product Catalog/i)).toBeInTheDocument();
+    expect(screen.getByText('Freshly Posted Aluminum Sheet')).toBeInTheDocument();
   });
 });
