@@ -22,7 +22,7 @@ type DetectedDevice = 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'chrom
 
 function detectDevice(): { device: DetectedDevice; label: string; browser: string } {
   if (typeof navigator === 'undefined') {
-    return { device: 'web', label: 'Desktop / Web Browser', browser: 'Browser' };
+    return { device: 'windows', label: 'Windows / Desktop Browser', browser: 'Browser' };
   }
   const ua = navigator.userAgent.toLowerCase();
   const isIOS =
@@ -44,7 +44,7 @@ function detectDevice(): { device: DetectedDevice; label: string; browser: strin
   if (/win/.test(ua)) return { device: 'windows', label: 'Windows 10 / 11', browser };
   if (/mac/.test(ua)) return { device: 'macos', label: 'macOS', browser };
   if (/linux/.test(ua)) return { device: 'linux', label: 'Linux Desktop', browser };
-  return { device: 'web', label: 'Web Browser', browser };
+  return { device: 'windows', label: 'Desktop Browser', browser };
 }
 
 function formatBytes(bytes?: number): string {
@@ -60,63 +60,87 @@ const PLATFORM_GROUPS: Array<{
   subtitle: string;
   Icon: React.ElementType;
   platforms: Array<{ key: AppPlatform; label: string; note: string }>;
+  directPackageUrl?: string;
+  directPackageFile?: string;
+  directPackageLabel?: string;
+  directPackageNote?: string;
   pwaTip: string;
 }> = [
   {
     id: 'android',
     title: 'Android Phone & Tablet',
-    subtitle: 'Direct APK installer, Google Play Store, or instant Android PWA',
+    subtitle: 'Android Chrome WebAPK install, APK release, or Google Play',
     Icon: Smartphone,
     platforms: [
       { key: 'android_apk', label: 'Download Android APK', note: 'Direct signed Android package (.apk)' },
       { key: 'google_play', label: 'Get on Google Play', note: 'Official Google Play Store listing' },
     ],
-    pwaTip: 'Or tap "Install App" in Chrome on Android for instant home-screen launch.',
+    directPackageUrl: '/api/downloads/app/android',
+    directPackageFile: '7Sunday-Meet-Android-Launcher.html',
+    directPackageLabel: 'Download Android App Launcher',
+    directPackageNote: 'Install directly via Android Chrome (WebAPK) or open launcher package',
+    pwaTip: 'In Chrome on Android, tap "Install App" for full-screen native WebAPK launch.',
   },
   {
     id: 'ios',
     title: 'iPhone & iPad (iOS / iPadOS)',
-    subtitle: 'App Store, TestFlight, or Safari Add to Home Screen (never APK)',
+    subtitle: 'Apple Home Screen Web Clip (.mobileconfig), App Store, or Safari install',
     Icon: Smartphone,
     platforms: [
       { key: 'ios_app_store', label: 'Download on App Store', note: 'Official Apple App Store release' },
       { key: 'ios_testflight', label: 'Join TestFlight Beta', note: 'Early access iOS testing' },
     ],
-    pwaTip: 'In Safari: tap Share -> Add to Home Screen to install 7Sunday Ethiopia immediately.',
+    directPackageUrl: '/api/downloads/app/ios',
+    directPackageFile: '7Sunday-Meet-iOS-App.mobileconfig',
+    directPackageLabel: 'Download iOS App (.mobileconfig)',
+    directPackageNote: 'Official Apple Web Clip profile — installs 7Sunday Meet on Home Screen',
+    pwaTip: 'Or in Safari: tap Share -> Add to Home Screen to install immediately.',
   },
   {
     id: 'windows',
     title: 'Windows 10 / 11 Desktop',
-    subtitle: 'Native installer (.exe / .msix) or Edge/Chrome Desktop App',
+    subtitle: 'Windows Desktop App package (.zip) or uploaded .exe / .msix installer',
     Icon: Monitor,
     platforms: [
       { key: 'windows_exe', label: 'Windows Installer (.exe)', note: 'Standard 64-bit desktop setup' },
       { key: 'windows_msix', label: 'Windows Package (.msix)', note: 'Enterprise MSIX deployment' },
     ],
-    pwaTip: 'Install directly from Edge or Chrome address bar for auto-updating desktop access.',
+    directPackageUrl: '/api/downloads/app/windows',
+    directPackageFile: '7Sunday-Meet-Windows-App.zip',
+    directPackageLabel: 'Download Windows App (.zip)',
+    directPackageNote: 'Includes standalone launcher (.cmd) & Desktop/Start Menu shortcut installer (.ps1)',
+    pwaTip: 'Also installable directly from Edge or Chrome address bar.',
   },
   {
     id: 'macos',
     title: 'macOS (Apple Silicon & Intel)',
-    subtitle: 'Disk image (.dmg), .pkg installer, or Safari/Chrome Web App',
+    subtitle: 'macOS Desktop App launcher (.zip), .dmg, or Safari Web App',
     Icon: Laptop,
     platforms: [
       { key: 'macos_dmg', label: 'macOS Disk Image (.dmg)', note: 'Universal macOS desktop app' },
       { key: 'macos_pkg', label: 'macOS Package (.pkg)', note: 'Enterprise managed package' },
     ],
+    directPackageUrl: '/api/downloads/app/macos',
+    directPackageFile: '7Sunday-Meet-macOS-App.zip',
+    directPackageLabel: 'Download macOS App (.zip)',
+    directPackageNote: 'Includes standalone macOS .command app launcher for Chrome / Edge / Safari',
     pwaTip: 'Safari 17+: File -> Add to Dock, or install via Chrome.',
   },
   {
     id: 'linux',
     title: 'Linux (Ubuntu / Debian / Fedora)',
-    subtitle: 'AppImage, .deb, .rpm packages, or Chromium Web App',
+    subtitle: 'Linux Desktop launcher (.desktop + script), AppImage, .deb, or .rpm',
     Icon: Terminal,
     platforms: [
       { key: 'linux_appimage', label: 'Linux AppImage', note: 'Portable executable package' },
       { key: 'linux_deb', label: 'Debian / Ubuntu (.deb)', note: 'APT-compatible package' },
       { key: 'linux_rpm', label: 'Fedora / RHEL (.rpm)', note: 'DNF-compatible package' },
     ],
-    pwaTip: 'Works out of the box on Chrome/Brave/Edge via PWA install.',
+    directPackageUrl: '/api/downloads/app/linux',
+    directPackageFile: '7Sunday-Meet-Linux-App.zip',
+    directPackageLabel: 'Download Linux App (.zip)',
+    directPackageNote: 'Includes XDG .desktop entry & install-7sunday-meet.sh launcher',
+    pwaTip: 'Works out of the box on Chrome/Chromium/Edge/Brave.',
   },
   {
     id: 'chromebook',
@@ -124,7 +148,7 @@ const PLATFORM_GROUPS: Array<{
     subtitle: 'Zero-install offline-ready Progressive Web App across any modern browser',
     Icon: Globe,
     platforms: [],
-    pwaTip: 'Use the Install App button above or bookmark this portal for instant full-screen access.',
+    pwaTip: 'Click Install App to run 7Sunday Meet full-screen with offline caching.',
   },
 ];
 
@@ -189,7 +213,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
 
   const recommendedGroup = useMemo(() => {
     const found = PLATFORM_GROUPS.find((g) => g.id === detected.device);
-    return found || PLATFORM_GROUPS[5];
+    return found || PLATFORM_GROUPS[2];
   }, [detected.device]);
 
   const recommendedRelease = useMemo(() => {
@@ -252,10 +276,10 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
               />
               <div>
                 <span className="font-display font-bold text-base text-[#082B59] dark:text-white block leading-none">
-                  7Sunday Ethiopia
+                  7Sunday Meet
                 </span>
                 <span className="text-[11px] font-medium text-[#1178B9] dark:text-[#087CEB]">
-                  Multi-Device App & Download Center
+                  Multi-Device App &amp; Download Center
                 </span>
               </div>
             </div>
@@ -286,10 +310,10 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
                 <span>Detected Device: {detected.label} · {detected.browser}</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Download 7Sunday Ethiopia for Every Device
+                Download 7Sunday Meet App for Every Device
               </h1>
               <p className="text-xs sm:text-sm text-[#EAF4FF]/85 max-w-2xl leading-relaxed">
-                Install Seven Sunday Connect on Android phones, iPhones & iPads, Windows, macOS, Linux, or ChromeOS. Place orders, track shipments, join WebRTC audio/video support calls, and manage your workspace anywhere.
+                Install Seven Sunday Connect on Android phones, iPhones &amp; iPads, Windows, macOS, Linux, or ChromeOS. Place orders, track shipments, join WebRTC audio/video calls, and manage your workspace anywhere.
               </p>
             </div>
 
@@ -297,7 +321,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
             <div className="rounded-xl bg-white/10 border border-white/15 p-4 flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
                 <p className="text-[11px] uppercase tracking-wider font-semibold text-[#EAF4FF]/75">
-                  Recommended for your {detected.label}
+                  Ready for your {detected.label}
                 </p>
                 {recommendedRelease ? (
                   <>
@@ -317,12 +341,14 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
                   <>
                     <p className="text-sm font-bold">
                       {isInstalled
-                        ? '7Sunday Ethiopia App Installed'
+                        ? '7Sunday Meet App Installed'
                         : isInstallable
-                        ? 'Install 7Sunday Ethiopia Progressive Web App'
-                        : recommendedGroup.title}
+                        ? 'Install 7Sunday Meet App Now'
+                        : recommendedGroup.directPackageLabel || recommendedGroup.title}
                     </p>
-                    <p className="text-xs text-[#EAF4FF]/75">{recommendedGroup.pwaTip}</p>
+                    <p className="text-xs text-[#EAF4FF]/75">
+                      {recommendedGroup.directPackageNote || recommendedGroup.pwaTip}
+                    </p>
                   </>
                 )}
               </div>
@@ -341,7 +367,19 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
                     Download v{recommendedRelease.version}
                   </a>
                 ) : (
-                  <PWAInstallButton />
+                  <>
+                    {recommendedGroup.directPackageUrl && (
+                      <a
+                        href={recommendedGroup.directPackageUrl}
+                        download={recommendedGroup.directPackageFile || true}
+                        className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1178B9] hover:bg-[#087CEB] text-white text-xs font-semibold shadow-sm"
+                      >
+                        <Download className="w-4 h-4" />
+                        {recommendedGroup.directPackageLabel || 'Download App'}
+                      </a>
+                    )}
+                    <PWAInstallButton label="Install Web App" />
+                  </>
                 )}
                 <button
                   type="button"
@@ -417,7 +455,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
             <div>
               <h2 className="text-lg font-bold text-[#15243A] dark:text-slate-100">All Supported Platforms</h2>
               <p className="text-xs text-slate-500">
-                Verified binary packages with SHA-256 checksums alongside instant Web App installation.
+                Direct OS app packages, published binary installers with SHA-256 verification, and instant Web App installation.
               </p>
             </div>
             {loading && <span className="text-xs text-slate-400">Checking published releases...</span>}
@@ -426,6 +464,10 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {PLATFORM_GROUPS.map((group) => {
               const isCurrentDevice = group.id === detected.device;
+              const publishedPlatforms = group.platforms
+                .map((plat) => ({ plat, rel: releaseByPlatform.get(plat.key) }))
+                .filter((item): item is { plat: (typeof group.platforms)[number]; rel: AppRelease } => Boolean(item.rel));
+
               return (
                 <div
                   key={group.id}
@@ -453,80 +495,82 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBackToSignIn, 
                       )}
                     </div>
 
-                    {group.platforms.length > 0 && (
+                    {/* Published Binary / Store Releases (when uploaded by Super Admin) */}
+                    {publishedPlatforms.length > 0 && (
                       <div className="space-y-2 pt-1">
-                        {group.platforms.map((plat) => {
-                          const rel = releaseByPlatform.get(plat.key);
-                          if (!rel) {
-                            return (
-                              <div
-                                key={plat.key}
-                                className="rounded-lg border border-dashed border-slate-200 dark:border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                        {publishedPlatforms.map(({ plat, rel }) => (
+                          <div
+                            key={plat.key}
+                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 p-3 space-y-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-bold text-[#15243A] dark:text-slate-100 truncate">
+                                  {rel.title} · v{rel.version}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {rel.fileSizeBytes ? `${formatBytes(rel.fileSizeBytes)} · ` : ''}
+                                  {rel.minOsVersion ? `${rel.minOsVersion} · ` : ''}
+                                  {rel.downloadCount} downloads
+                                </p>
+                              </div>
+                              <a
+                                href={rel.downloadUrl}
+                                download={rel.isUploadedFile ? rel.fileName || true : undefined}
+                                target={rel.isUploadedFile ? undefined : '_blank'}
+                                rel={rel.isUploadedFile ? undefined : 'noopener noreferrer'}
+                                onClick={() => trackClick(rel)}
+                                className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white font-semibold shrink-0"
                               >
-                                <div>
-                                  <p className="font-semibold text-slate-600 dark:text-slate-300">{plat.label}</p>
-                                  <p className="text-[11px] text-slate-400">{plat.note}</p>
-                                </div>
-                                <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-500 shrink-0">
-                                  Coming Soon
-                                </span>
-                              </div>
-                            );
-                          }
-                          return (
-                            <div
-                              key={plat.key}
-                              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 p-3 space-y-2 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="min-w-0">
-                                  <p className="font-bold text-[#15243A] dark:text-slate-100 truncate">
-                                    {rel.title} · v{rel.version}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500">
-                                    {rel.fileSizeBytes ? `${formatBytes(rel.fileSizeBytes)} · ` : ''}
-                                    {rel.minOsVersion ? `${rel.minOsVersion} · ` : ''}
-                                    {rel.downloadCount} downloads
-                                  </p>
-                                </div>
-                                <a
-                                  href={rel.downloadUrl}
-                                  download={rel.isUploadedFile ? rel.fileName || true : undefined}
-                                  target={rel.isUploadedFile ? undefined : '_blank'}
-                                  rel={rel.isUploadedFile ? undefined : 'noopener noreferrer'}
-                                  onClick={() => trackClick(rel)}
-                                  className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white font-semibold shrink-0"
-                                >
-                                  {rel.isUploadedFile ? (
-                                    <Download className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                  )}
-                                  <span>{rel.isUploadedFile ? 'Download' : 'Open Store'}</span>
-                                </a>
-                              </div>
-
-                              {rel.sha256 && (
-                                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[10px] text-slate-500">
-                                  <span className="inline-flex items-center gap-1 font-mono truncate">
-                                    <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
-                                    SHA-256: {rel.sha256.slice(0, 18)}...
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => copyText(rel.sha256!, `sha-${rel.id}`)}
-                                    className="text-[#1178B9] hover:underline font-medium shrink-0"
-                                  >
-                                    {copiedId === `sha-${rel.id}` ? 'Copied SHA' : 'Copy SHA'}
-                                  </button>
-                                </div>
-                              )}
-                              {rel.changelog && (
-                                <p className="text-[11px] text-slate-600 dark:text-slate-400">{rel.changelog}</p>
-                              )}
+                                {rel.isUploadedFile ? (
+                                  <Download className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                )}
+                                <span>{rel.isUploadedFile ? 'Download' : 'Open Store'}</span>
+                              </a>
                             </div>
-                          );
-                        })}
+
+                            {rel.sha256 && (
+                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[10px] text-slate-500">
+                                <span className="inline-flex items-center gap-1 font-mono truncate">
+                                  <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                                  SHA-256: {rel.sha256.slice(0, 18)}...
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(rel.sha256!, `sha-${rel.id}`)}
+                                  className="text-[#1178B9] hover:underline font-medium shrink-0"
+                                >
+                                  {copiedId === `sha-${rel.id}` ? 'Copied SHA' : 'Copy SHA'}
+                                </button>
+                              </div>
+                            )}
+                            {rel.changelog && (
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400">{rel.changelog}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Guaranteed Real App Package Download for Every OS */}
+                    {group.directPackageUrl && (
+                      <div className="rounded-lg border border-[#1178B9]/25 bg-[#F5F8FC] dark:bg-slate-950 p-3 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#082B59] dark:text-white">
+                            {group.directPackageLabel}
+                          </p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">{group.directPackageNote}</p>
+                        </div>
+                        <a
+                          href={group.directPackageUrl}
+                          download={group.directPackageFile || true}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#082B59] hover:bg-[#1178B9] text-white font-semibold shrink-0 transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download</span>
+                        </a>
                       </div>
                     )}
                   </div>

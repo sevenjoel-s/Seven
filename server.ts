@@ -1385,6 +1385,38 @@ export function createApp(options: AppOptions = {}) {
     return res.sendFile(resolved.filePath);
   });
 
+  app.get('/api/downloads/app/:target', (req: Request, res: Response) => {
+    const rawTarget = String(req.params.target || '').toLowerCase();
+    const allowedTargets = new Set(['windows', 'macos', 'linux', 'ios', 'android']);
+    if (!allowedTargets.has(rawTarget)) {
+      return res.status(400).json({ error: 'Unsupported target OS. Expected windows, macos, linux, ios, or android.' });
+    }
+    const target = rawTarget as 'windows' | 'macos' | 'linux' | 'ios' | 'android';
+
+    if (req.query.package !== '1') {
+      const uploaded = downloadsService.findLatestUploadedBinaryForOs(target);
+      if (uploaded) {
+        downloadsService.trackDownload({
+          releaseId: uploaded.release.id,
+          platform: uploaded.release.platform,
+        });
+        const safeFile = path.basename(uploaded.filePath).replace(/["\r\n]/g, '');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFile}"`);
+        return res.sendFile(uploaded.filePath);
+      }
+    }
+
+    const origin = getRequestOrigin(req);
+    const pkg = downloadsService.buildOsAppPackage(target, origin);
+    downloadsService.trackDownload({ platform: `${target}_app_package` });
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', pkg.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${pkg.filename}"`);
+    return res.send(pkg.buffer);
+  });
+
   app.post('/api/downloads/track', (req: Request, res: Response) => {
     const { releaseId, platform, isPageView } = req.body || {};
     downloadsService.trackDownload({

@@ -1,5 +1,8 @@
 {
   "releases": [],
   "pageViews": 0,
-  "platformClicks": {}
+  "platformClicks": {
+    "windows_app_package": 1,
+    "ios_app_package": 1
+  }
 }

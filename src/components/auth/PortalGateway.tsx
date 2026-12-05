@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   FileText,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 import { PortalIntent, useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { PWAInstallButton } from '../shared/PWAComponents';
 
 interface PortalGatewayProps {
   onGuestJoinCode: (code: string, passcode: string) => void;
@@ -46,6 +48,7 @@ const PORTAL_CAPABILITY_HIGHLIGHTS = [
 
 export const PortalGateway: React.FC<PortalGatewayProps> = ({
   onGuestJoinCode,
+  onOpenDownloads,
   onClearEmailAction,
 }) => {
   const {
@@ -396,7 +399,19 @@ export const PortalGateway: React.FC<PortalGatewayProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {onOpenDownloads ? (
+            <button
+              type="button"
+              onClick={onOpenDownloads}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1178B9] hover:bg-[#087CEB] border border-white/20 text-xs font-semibold text-white transition-colors shadow-sm"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download App</span>
+            </button>
+          ) : (
+            <PWAInstallButton compact onOpenDownloads={onOpenDownloads} />
+          )}
           <button
             type="button"
             onClick={toggleTheme}

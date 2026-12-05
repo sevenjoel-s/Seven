@@ -188,5 +188,56 @@ describe('Multi-Device Download Center, Releases & PWA Compliance Tests', () => 
     expect(viteConfig).toContain('VitePWA');
     expect(viteConfig).toContain('pwa-192x192.png');
     expect(viteConfig).toContain('pwa-512x512.png');
+
+    const mainTsx = fs.readFileSync(path.join(rootDir, 'src/main.tsx'), 'utf8');
+    expect(mainTsx).toContain("registerSW");
+    expect(mainTsx).toContain("virtual:pwa-register");
+  });
+
+  it('serves real OS app packages (ZIP for Windows/macOS/Linux, mobileconfig for iOS, HTML launcher for Android)', async () => {
+    const winRes = await request(app)
+      .get('/api/downloads/app/windows?package=1')
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    expect(winRes.status).toBe(200);
+    expect(winRes.headers['content-disposition']).toContain('7Sunday-Meet-Windows-App.zip');
+    expect(winRes.headers['content-type']).toContain('application/zip');
+    const winBuf = Buffer.isBuffer(winRes.body) ? winRes.body : Buffer.from(winRes.body);
+    // Valid ZIP header (PK\x03\x04) and contains Windows launcher scripts
+    expect(winBuf.subarray(0, 4).toString('binary')).toBe('PK\x03\x04');
+    expect(winBuf.toString('utf8')).toContain('7Sunday-Meet.cmd');
+    expect(winBuf.toString('utf8')).toContain('Install-Desktop-Shortcut.ps1');
+
+    const macRes = await request(app).get('/api/downloads/app/macos?package=1');
+    expect(macRes.status).toBe(200);
+    expect(macRes.headers['content-disposition']).toContain('7Sunday-Meet-macOS-App.zip');
+
+    const linuxRes = await request(app).get('/api/downloads/app/linux?package=1');
+    expect(linuxRes.status).toBe(200);
+    expect(linuxRes.headers['content-disposition']).toContain('7Sunday-Meet-Linux-App.zip');
+
+    const iosRes = await request(app).get('/api/downloads/app/ios');
+    expect(iosRes.status).toBe(200);
+    expect(iosRes.headers['content-disposition']).toContain('7Sunday-Meet-iOS-App.mobileconfig');
+    expect(iosRes.headers['content-type']).toContain('application/x-apple-aspen-config');
+    expect(iosRes.text).toContain('com.apple.webClip.managed');
+    expect(iosRes.text).toContain('7Sunday Meet');
+
+    const androidDefaultRes = await request(app).get('/api/downloads/app/android');
+    expect(androidDefaultRes.status).toBe(200);
+    // Because an android APK was uploaded earlier in this suite, /api/downloads/app/android serves that real uploaded APK binary
+    expect(androidDefaultRes.headers['content-disposition']).toContain('attachment');
+
+    const androidPkgRes = await request(app).get('/api/downloads/app/android?package=1');
+    expect(androidPkgRes.status).toBe(200);
+    expect(androidPkgRes.headers['content-disposition']).toContain('7Sunday-Meet-Android-Launcher.html');
+
+    const invalidRes = await request(app).get('/api/downloads/app/solaris');
+    expect(invalidRes.status).toBe(400);
   });
 });
+
