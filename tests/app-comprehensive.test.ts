@@ -64,6 +64,7 @@ const sampleProducts: Product[] = [
 
 const authState: {
   signedOut?: boolean;
+  emailVerifiedOverride?: boolean;
   profile: {
     uid: string;
     email: string;
@@ -79,6 +80,7 @@ const authState: {
   };
 } = {
   signedOut: false,
+  emailVerifiedOverride: true,
   profile: {
     uid: 'admin_1',
     email: 'sevenjoel326@gmail.com',
@@ -96,7 +98,14 @@ const authState: {
 
 vi.mock('../src/context/AuthContext', () => ({
   useAuth: () => ({
-    firebaseUser: authState.signedOut ? null : { uid: authState.profile.uid, email: authState.profile.email, emailVerified: true },
+    firebaseUser: authState.signedOut
+      ? null
+      : {
+          uid: authState.profile.uid,
+          email: authState.profile.email,
+          emailVerified: authState.emailVerifiedOverride ?? true,
+          reload: vi.fn(async () => {}),
+        },
     profile: authState.signedOut ? null : authState.profile,
     authReady: true,
     portalIntent: authState.profile.accountType === 'customer' ? 'customer' : 'employee',
@@ -330,6 +339,7 @@ describe('Comprehensive End-to-End Functional Tests — Admin, Customer, Employe
     liveProductOverride = null;
     rejectNextAddDocError = null;
     authState.signedOut = false;
+    authState.emailVerifiedOverride = true;
     authState.profile = {
       uid: 'admin_1',
       email: 'sevenjoel326@gmail.com',
@@ -886,16 +896,42 @@ describe('Comprehensive End-to-End Functional Tests — Admin, Customer, Employe
     };
 
     const { unmount: unmountCust } = render(React.createElement(CustomerPortal));
-    // Home -> Featured Catalog Items shows newestProduct despite 4 older items ahead of it in raw snapshot
+    // Home -> Order Summary KPIs & Recent Sections & Featured Catalog Items render cleanly
+    expect(screen.getByText('Total Orders')).toBeInTheDocument();
+    expect(screen.getByText('Pending Orders')).toBeInTheDocument();
+    expect(screen.getByText('Approved Orders')).toBeInTheDocument();
+    expect(screen.getByText('Completed Orders')).toBeInTheDocument();
+    expect(screen.getByText('Recent Conversations')).toBeInTheDocument();
+    expect(screen.getByText('Recent Calls')).toBeInTheDocument();
+    expect(screen.getByText('Recent Invoices')).toBeInTheDocument();
+
+    // Featured Catalog Items shows newestProduct despite 4 older items ahead of it in raw snapshot
     expect(screen.getByText('Freshly Posted Aluminum Sheet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^All Products$/i }));
     expect(screen.getByText('Freshly Posted Aluminum Sheet')).toBeInTheDocument();
+
+    // Navigate to Video Messages & Invoices tabs
+    fireEvent.click(screen.getByRole('button', { name: /^Video Messages$/i }));
+    expect(screen.getByText(/Record or Upload Video Message/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Invoices & Receipts$/i }));
+    expect(screen.getByText(/Official Customer Invoices/i)).toBeInTheDocument();
     unmountCust();
 
-    // 3. Public signed-out PortalGateway storefront also displays the published product catalog
+    // 3. Public signed-out PortalGateway is login-only with all 4 portals and NO pre-login product listings
     authState.signedOut = true;
-    render(React.createElement(PortalGateway, { onGuestJoinCode: vi.fn() }));
-    expect(screen.getByText(/7Sunday Ethiopia Product Catalog/i)).toBeInTheDocument();
-    expect(screen.getByText('Freshly Posted Aluminum Sheet')).toBeInTheDocument();
+    const { rerender: rerenderGateway } = render(React.createElement(PortalGateway, { onGuestJoinCode: vi.fn() }));
+    expect(screen.getByRole('button', { name: /Employee Portal/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Customer Portal/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Administration Portal/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Join Meeting/i })).toBeInTheDocument();
+    expect(screen.queryByText(/7Sunday Ethiopia Product Catalog/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Freshly Posted Aluminum Sheet')).not.toBeInTheDocument();
+
+    // 4. Unverified account stays blocked on the verification screen
+    authState.signedOut = false;
+    authState.emailVerifiedOverride = false;
+    rerenderGateway(React.createElement(PortalGateway, { onGuestJoinCode: vi.fn() }));
+    expect(screen.getByText(/Check Your Email & Verification/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Verify Your Email Address/i })).toBeInTheDocument();
   });
 });

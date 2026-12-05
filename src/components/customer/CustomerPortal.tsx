@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { addDoc, collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import {
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Download,
   Eye,
+  FileText,
   Grid,
   HelpCircle,
   Home,
@@ -18,12 +19,16 @@ import {
   Package,
   Phone,
   Plus,
+  Receipt,
   Search,
+  Send,
   Shield,
   ShoppingBag,
   ShoppingCart,
+  Square,
   Trash2,
   Truck,
+  Upload,
   User,
   Users,
   Video,
@@ -36,14 +41,18 @@ import { useWebSocket } from '../../context/WebSocketContext';
 import { downloadFinancialReceiptPDF, downloadOrderInvoicePDF, ORDER_STATUS_LABELS } from '../../lib/exportUtils';
 import { db } from '../../lib/firebase';
 import {
+  createNotification,
   logAuditEvent,
   placeOrderWithTransaction,
   saveCustomerDeliveryAddress,
   savePersistentCart,
   triggerLocalDeviceNotification,
+  uploadFileToServer,
 } from '../../lib/firestoreActions';
 import {
   AvailabilityStatus,
+  ChatMessage,
+  Conversation,
   CustomerFeedback,
   CustomerOrder,
   DeliveryAddress,
@@ -76,6 +85,8 @@ type CustomerTab =
   | 'audio_call'
   | 'video_call'
   | 'messages'
+  | 'video_messages'
+  | 'invoices'
   | 'notifications'
   | 'profile'
   | 'support'
@@ -88,7 +99,7 @@ export const CustomerPortal: React.FC = () => {
   const { firebaseUser, profile, getToken, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { connected: wsConnected, subscribe: wsSubscribe } = useWebSocket();
-  const { phase: callPhase, startCall } = useDirectCall();
+  const { phase: callPhase, startCall, callsHistory = [] } = useDirectCall();
 
   const [tab, setTab] = useState<CustomerTab>('home');
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -109,8 +120,26 @@ export const CustomerPortal: React.FC = () => {
   const [transactions, setTransactions] = useState<FinancialTransaction[]>([]);
   const [feedback, setFeedback] = useState<CustomerFeedback[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [videoFeedMessages, setVideoFeedMessages] = useState<
+    Array<ChatMessage & { conversationId: string; conversationName: string }>
+  >([]);
   const [showDemoData, setShowDemoData] = useState(false);
   const [showNotificationsPopover, setShowNotificationsPopover] = useState(false);
+
+  // Video Message Studio state
+  const [vmSubject, setVmSubject] = useState('Customer Care Video Message');
+  const [vmCaption, setVmCaption] = useState('');
+  const [vmOrderId, setVmOrderId] = useState('');
+  const [vmRecording, setVmRecording] = useState(false);
+  const [vmPreviewStream, setVmPreviewStream] = useState<MediaStream | null>(null);
+  const [vmRecordedFile, setVmRecordedFile] = useState<File | null>(null);
+  const [vmRecordedPreviewUrl, setVmRecordedPreviewUrl] = useState<string | null>(null);
+  const [vmSending, setVmSending] = useState(false);
+  const vmRecorderRef = useRef<MediaRecorder | null>(null);
+  const vmChunksRef = useRef<Blob[]>([]);
+  const vmLiveVideoRef = useRef<HTMLVideoElement | null>(null);
+  const vmFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Catalog filters & modal
   const [catFilter, setCatFilter] = useState('all');
@@ -306,6 +335,16 @@ export const CustomerPortal: React.FC = () => {
     const unsubSettings = onSnapshot(doc(db, 'publicConfig', 'appSettings'), (snap) => {
       if (snap.exists()) setShowDemoData(Boolean(snap.data().showDemoData));
     });
+    const unsubConv = onSnapshot(
+      query(collection(db, 'conversations'), where('memberUids', 'array-contains', profile.uid)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Conversation, 'id'>) }))
+          .sort((a, b) => (b.lastMessageAt || b.updatedAt).localeCompare(a.lastMessageAt || a.updatedAt));
+        setConversations(list);
+      },
+      () => {}
+    );
 
     return () => {
       unsubProd();
@@ -317,8 +356,49 @@ export const CustomerPortal: React.FC = () => {
       unsubFb();
       unsubNotif();
       unsubSettings();
+      unsubConv();
     };
   }, [profile?.uid]);
+
+  useEffect(() => {
+    if (vmLiveVideoRef.current) {
+      vmLiveVideoRef.current.srcObject = vmPreviewStream;
+    }
+    return () => {
+      vmPreviewStream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [vmPreviewStream]);
+
+  useEffect(() => {
+    return () => {
+      if (vmRecordedPreviewUrl) {
+        URL.revokeObjectURL(vmRecordedPreviewUrl);
+      }
+    };
+  }, [vmRecordedPreviewUrl]);
+
+  useEffect(() => {
+    if (tab !== 'video_messages' || conversations.length === 0) return;
+    const perConv = new Map<string, Array<ChatMessage & { conversationId: string; conversationName: string }>>();
+    const unsubs = conversations.slice(0, 8).map((conv) =>
+      onSnapshot(
+        collection(db, 'conversations', conv.id, 'messages'),
+        (snap) => {
+          const vids = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<ChatMessage, 'id'>) }))
+            .filter((m) => m.type === 'video' && !m.deleted)
+            .map((m) => ({ ...m, conversationId: conv.id, conversationName: conv.name }));
+          perConv.set(conv.id, vids);
+          const merged = Array.from(perConv.values())
+            .flat()
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          setVideoFeedMessages(merged);
+        },
+        () => {}
+      )
+    );
+    return () => unsubs.forEach((fn) => fn());
+  }, [tab, conversations]);
 
   useEffect(() => {
     const unsubProductWs = wsSubscribe((event) => {
@@ -784,6 +864,159 @@ export const CustomerPortal: React.FC = () => {
     }
   };
 
+  const orderSummary = useMemo(() => {
+    const visibleOrders = orders.filter((o) => showDemoData || !o.isDemo);
+    return {
+      total: visibleOrders.length,
+      pending: visibleOrders.filter((o) => o.status === 'pending').length,
+      approved: visibleOrders.filter((o) =>
+        ['confirmed', 'processing', 'ready_for_delivery', 'shipped'].includes(o.status)
+      ).length,
+      completed: visibleOrders.filter((o) => o.status === 'delivered').length,
+      cancelled: visibleOrders.filter((o) => o.status === 'cancelled').length,
+    };
+  }, [orders, showDemoData]);
+
+  const startVmCameraRecording = async () => {
+    setFormError(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setFormError('Camera recording is unavailable in this browser. Upload a video clip instead.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      setVmPreviewStream(stream);
+      if (vmRecordedPreviewUrl) {
+        URL.revokeObjectURL(vmRecordedPreviewUrl);
+        setVmRecordedPreviewUrl(null);
+      }
+      setVmRecordedFile(null);
+      const mimeCandidate = MediaRecorder.isTypeSupported?.('video/webm;codecs=vp8,opus')
+        ? 'video/webm;codecs=vp8,opus'
+        : 'video/webm';
+      const recorder = MediaRecorder.isTypeSupported?.(mimeCandidate)
+        ? new MediaRecorder(stream, { mimeType: mimeCandidate })
+        : new MediaRecorder(stream);
+      vmChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) vmChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setVmPreviewStream(null);
+        const blob = new Blob(vmChunksRef.current, { type: 'video/webm' });
+        if (blob.size > 0) {
+          const file = new File([blob], `customer-video-${Date.now()}.webm`, { type: 'video/webm' });
+          setVmRecordedFile(file);
+          setVmRecordedPreviewUrl(URL.createObjectURL(blob));
+        }
+      };
+      recorder.start();
+      vmRecorderRef.current = recorder;
+      setVmRecording(true);
+    } catch {
+      setFormError('Camera and microphone permissions are required to record a video message.');
+    }
+  };
+
+  const stopVmCameraRecording = () => {
+    if (vmRecorderRef.current && vmRecording) {
+      vmRecorderRef.current.stop();
+    }
+    setVmRecording(false);
+  };
+
+  const handleSendStudioVideoMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !vmRecordedFile) {
+      setFormError('Record or upload a video clip before sending.');
+      return;
+    }
+    setVmSending(true);
+    setFormError(null);
+    try {
+      const token = await getToken();
+      if (!token) throw new Error('Authentication session unavailable.');
+      const uploaded = await uploadFileToServer(vmRecordedFile, token);
+      const now = new Date().toISOString();
+
+      let targetConv = conversations.find((c) => c.scope === 'support' && (!vmOrderId || c.orderId === vmOrderId));
+      let convId = targetConv?.id;
+      if (!convId) {
+        const convRef = await addDoc(collection(db, 'conversations'), {
+          type: 'support',
+          scope: 'support',
+          name: (vmSubject.trim() || `Support Request — ${profile.fullName}`).slice(0, 120),
+          ...(vmOrderId ? { orderId: vmOrderId } : {}),
+          createdBy: profile.uid,
+          memberUids: [profile.uid],
+          adminUids: [profile.uid],
+          lastMessageText: vmCaption.trim() || 'Video message',
+          lastMessageAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+        convId = convRef.id;
+        await setDoc(doc(db, 'conversations', convId, 'members', profile.uid), {
+          uid: profile.uid,
+          displayName: profile.fullName,
+          role: 'admin',
+          joinedAt: now,
+        });
+      }
+
+      await addDoc(collection(db, 'conversations', convId, 'messages'), {
+        senderUid: profile.uid,
+        senderName: profile.fullName,
+        senderAccountType: profile.accountType,
+        type: 'video',
+        text: vmCaption.trim() || vmSubject.trim() || 'Customer video message',
+        attachmentUrl: uploaded.url,
+        attachmentName: uploaded.name,
+        attachmentMime: uploaded.mime,
+        pinned: false,
+        edited: false,
+        deleted: false,
+        reactions: {},
+        readBy: [profile.uid],
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await updateDoc(doc(db, 'conversations', convId), {
+        lastMessageText: `Video message: ${(vmCaption.trim() || uploaded.name).slice(0, 140)}`,
+        lastMessageAt: now,
+        updatedAt: now,
+      });
+
+      if (targetConv) {
+        targetConv.memberUids
+          .filter((uid) => uid !== profile.uid)
+          .slice(0, 10)
+          .forEach((uid) => {
+            createNotification(
+              uid,
+              'support',
+              `New Video Message from ${profile.fullName}`,
+              (vmCaption.trim() || vmSubject.trim() || 'Customer sent a video clip').slice(0, 120),
+              'support',
+              convId
+            ).catch(() => {});
+          });
+      }
+
+      if (vmRecordedPreviewUrl) URL.revokeObjectURL(vmRecordedPreviewUrl);
+      setVmRecordedFile(null);
+      setVmRecordedPreviewUrl(null);
+      setVmCaption('');
+      setNotice('Video message uploaded and delivered to Seven Sunday Support.');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to send video message.');
+    } finally {
+      setVmSending(false);
+    }
+  };
+
   const navItems: Array<{
     id: CustomerTab;
     label: string;
@@ -803,6 +1036,8 @@ export const CustomerPortal: React.FC = () => {
     { id: 'notifications', label: 'Notifications', shortLabel: 'Alerts', Icon: Bell, badge: unreadCount || undefined },
     { id: 'profile', label: 'My Profile', shortLabel: 'Profile', Icon: User },
     { id: 'support', label: 'Help and Support', shortLabel: 'Support', Icon: HelpCircle },
+    { id: 'video_messages', label: 'Video Messages', shortLabel: 'Video Clips', Icon: Video },
+    { id: 'invoices', label: 'Invoices & Receipts', shortLabel: 'Invoices', Icon: Receipt },
     { id: 'downloads', label: 'Download App', shortLabel: 'Apps', Icon: Download },
     { id: 'community', label: 'Customer Community', shortLabel: 'Community', Icon: Users },
     { id: 'meetings', label: 'Invited Meetings', shortLabel: 'Meetings', Icon: ClipboardList },
@@ -1176,45 +1411,47 @@ export const CustomerPortal: React.FC = () => {
                 </div>
               </div>
 
-              {/* KPI Grid */}
+              {/* Order Summary KPI Grid */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <button
                   type="button"
-                  onClick={() => setTab('products')}
+                  onClick={() => setTab('orders')}
                   className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-[#1178B9] transition-colors space-y-1"
                 >
-                  <p className="text-xs text-slate-500">Catalog Products</p>
-                  <p className="text-2xl font-bold text-[#082B59] dark:text-[#EAF4FF] tabular-nums">{activeCatalogProducts.length}</p>
-                  <p className="text-xs text-[#1178B9] font-medium">{displayCategories.length} categories</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('cart')}
-                  className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-[#1178B9] transition-colors space-y-1"
-                >
-                  <p className="text-xs text-slate-500">Shopping Cart</p>
-                  <p className="text-2xl font-bold text-[#082B59] dark:text-[#EAF4FF] tabular-nums">{cartCount}</p>
-                  <p className="text-xs text-slate-500 tabular-nums">ETB {cartSubtotal.toFixed(2)}</p>
+                  <p className="text-xs text-slate-500">Total Orders</p>
+                  <p className="text-2xl font-bold text-[#082B59] dark:text-[#EAF4FF] tabular-nums">{orderSummary.total}</p>
+                  <p className="text-xs text-[#1178B9] font-medium tabular-nums">
+                    {activeCatalogProducts.length} catalog products
+                  </p>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('orders')}
                   className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-[#1178B9] transition-colors space-y-1"
                 >
-                  <p className="text-xs text-slate-500">My Orders</p>
-                  <p className="text-2xl font-bold text-[#082B59] dark:text-[#EAF4FF] tabular-nums">{orders.length}</p>
-                  <p className="text-xs text-slate-500 tabular-nums">
-                    {orders.filter((o) => o.status !== 'delivered' && o.status !== 'cancelled').length} active
-                  </p>
+                  <p className="text-xs text-slate-500">Pending Orders</p>
+                  <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">{orderSummary.pending}</p>
+                  <p className="text-xs text-slate-500">Awaiting review</p>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('notifications')}
+                  onClick={() => setTab('tracking')}
                   className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-[#1178B9] transition-colors space-y-1"
                 >
-                  <p className="text-xs text-slate-500">Unread Alerts</p>
-                  <p className="text-2xl font-bold text-[#082B59] dark:text-[#EAF4FF] tabular-nums">{unreadCount}</p>
-                  <p className="text-xs text-slate-500">Orders, calls & chat</p>
+                  <p className="text-xs text-slate-500">Approved Orders</p>
+                  <p className="text-2xl font-bold text-[#1178B9] dark:text-[#7FD0FF] tabular-nums">{orderSummary.approved}</p>
+                  <p className="text-xs text-slate-500">In progress / shipping</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('invoices')}
+                  className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-[#1178B9] transition-colors space-y-1"
+                >
+                  <p className="text-xs text-slate-500">Completed Orders</p>
+                  <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{orderSummary.completed}</p>
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    Cart: {cartCount} · ETB {cartSubtotal.toFixed(2)}
+                  </p>
                 </button>
               </div>
 
@@ -1321,6 +1558,162 @@ export const CustomerPortal: React.FC = () => {
                               )}
                             </div>
                           </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Recent Conversations, Calls, Notifications & Invoices Overview */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Recent Conversations */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-[#15243A] dark:text-slate-100">Recent Conversations</h2>
+                    <div className="flex items-center gap-3 text-xs">
+                      <button type="button" onClick={() => setTab('video_messages')} className="text-[#1178B9] font-medium hover:underline">
+                        Video Clips
+                      </button>
+                      <button type="button" onClick={() => setTab('messages')} className="text-[#1178B9] font-medium hover:underline">
+                        Open Messages
+                      </button>
+                    </div>
+                  </div>
+                  {conversations.length === 0 ? (
+                    <p className="py-5 text-xs text-slate-500 text-center">No recent conversations yet.</p>
+                  ) : (
+                    <div className="space-y-2 text-xs">
+                      {conversations.slice(0, 3).map((conv) => (
+                        <button
+                          key={conv.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedConvId(conv.id);
+                            setTab('messages');
+                          }}
+                          className="w-full text-left p-3 rounded-lg bg-[#F5F8FC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-[#1178B9] transition-colors flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#15243A] dark:text-slate-100 truncate">{conv.name}</p>
+                            <p className="text-slate-500 truncate">{conv.lastMessageText || 'Conversation active'}</p>
+                          </div>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#1178B9] shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Recent Calls */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-[#15243A] dark:text-slate-100">Recent Calls</h2>
+                    <div className="flex items-center gap-3 text-xs">
+                      <button type="button" onClick={() => setTab('audio_call')} className="text-[#1178B9] font-medium hover:underline">
+                        Audio Desk
+                      </button>
+                      <button type="button" onClick={() => setTab('video_call')} className="text-[#1178B9] font-medium hover:underline">
+                        Video Desk
+                      </button>
+                    </div>
+                  </div>
+                  {callsHistory.length === 0 ? (
+                    <p className="py-5 text-xs text-slate-500 text-center">No recent audio or video calls logged.</p>
+                  ) : (
+                    <div className="space-y-2 text-xs">
+                      {callsHistory.slice(0, 3).map((c) => {
+                        const peerName = c.callerUid === profile?.uid ? c.calleeName : c.callerName;
+                        return (
+                          <div
+                            key={c.id}
+                            className="p-3 rounded-lg bg-[#F5F8FC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#15243A] dark:text-slate-100 truncate">
+                                {c.callType === 'video' ? 'Video' : 'Audio'} · {peerName || 'Customer Care'}
+                              </p>
+                              <p className="text-slate-500 capitalize tabular-nums">
+                                {c.status.replace('_', ' ')} · {new Date(c.startedAt).toLocaleString()}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setTab(c.callType === 'video' ? 'video_call' : 'audio_call')}
+                              className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-medium hover:bg-[#EAF4FF] shrink-0"
+                            >
+                              Call Desk
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* New Notifications */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-[#15243A] dark:text-slate-100">
+                      New Notifications ({unreadCount} unread)
+                    </h2>
+                    <button type="button" onClick={() => setTab('notifications')} className="text-xs text-[#1178B9] font-medium hover:underline">
+                      View All
+                    </button>
+                  </div>
+                  {notifications.length === 0 ? (
+                    <p className="py-5 text-xs text-slate-500 text-center">No notifications yet.</p>
+                  ) : (
+                    <div className="space-y-2 text-xs">
+                      {notifications.slice(0, 3).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => handleNotificationClick(n)}
+                          className={`w-full text-left p-3 rounded-lg border transition-colors ${
+                            n.read
+                              ? 'bg-[#F5F8FC] dark:bg-slate-950 border-slate-200 dark:border-slate-800 opacity-80'
+                              : 'bg-[#EAF4FF] dark:bg-[#082B59]/40 border-[#1178B9]/30'
+                          }`}
+                        >
+                          <p className="font-semibold text-[#15243A] dark:text-slate-100 truncate">{n.title}</p>
+                          <p className="text-slate-500 truncate">{n.body}</p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Recent Invoices */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-[#15243A] dark:text-slate-100">Recent Invoices</h2>
+                    <button type="button" onClick={() => setTab('invoices')} className="text-xs text-[#1178B9] font-medium hover:underline">
+                      View All Invoices
+                    </button>
+                  </div>
+                  {orders.length === 0 ? (
+                    <p className="py-5 text-xs text-slate-500 text-center">No invoices generated yet.</p>
+                  ) : (
+                    <div className="space-y-2 text-xs">
+                      {orders.slice(0, 3).map((o) => (
+                        <div
+                          key={`inv_${o.id}`}
+                          className="p-3 rounded-lg bg-[#F5F8FC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-mono font-bold text-[#082B59] dark:text-[#EAF4FF] truncate">{o.invoiceNumber}</p>
+                            <p className="text-slate-500 tabular-nums">
+                              {o.orderNumber} · {o.currency} {o.total.toFixed(2)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewInvoiceOrder(o)}
+                            className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-medium hover:bg-[#EAF4FF] shrink-0"
+                          >
+                            Invoice PDF
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -2097,6 +2490,306 @@ export const CustomerPortal: React.FC = () => {
                 });
               }}
             />
+          )}
+
+          {/* 9b. VIDEO MESSAGES STUDIO & THREAD CLIPS */}
+          {tab === 'video_messages' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <form
+                onSubmit={handleSendStudioVideoMessage}
+                className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 h-fit"
+              >
+                <div>
+                  <h2 className="text-base font-bold text-[#15243A] dark:text-slate-100 flex items-center gap-2">
+                    <Video className="w-4 h-4 text-[#1178B9]" /> Record or Upload Video Message
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Send short video messages to Seven Sunday employees and support specialists. Clips are saved securely in your support conversation history.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">Topic / Subject</label>
+                  <input
+                    type="text"
+                    required
+                    value={vmSubject}
+                    onChange={(e) => setVmSubject(e.target.value)}
+                    className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={vmOrderId}
+                    onChange={(e) => setVmOrderId(e.target.value)}
+                    aria-label="Link video message to order"
+                    className="min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
+                  >
+                    <option value="">Optional Linked Order</option>
+                    {orders.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.orderNumber}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={vmFileInputRef}
+                      type="file"
+                      accept="video/mp4,video/webm"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (vmRecordedPreviewUrl) URL.revokeObjectURL(vmRecordedPreviewUrl);
+                        setVmRecordedFile(file);
+                        setVmRecordedPreviewUrl(URL.createObjectURL(file));
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => vmFileInputRef.current?.click()}
+                      className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF] dark:hover:bg-slate-800 px-3 py-2 text-xs font-medium"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#1178B9]" />
+                      <span>Upload Clip</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Recording or Preview */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F5F8FC] dark:bg-slate-950 p-3 space-y-3">
+                  {vmRecording ? (
+                    <div className="space-y-2">
+                      <video
+                        ref={vmLiveVideoRef}
+                        autoPlay
+                        muted
+                        playsInline
+                        className="w-full h-44 rounded-lg bg-black object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={stopVmCameraRecording}
+                        className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                      >
+                        <Square className="w-3.5 h-3.5" /> Stop Recording
+                      </button>
+                    </div>
+                  ) : vmRecordedPreviewUrl ? (
+                    <div className="space-y-2">
+                      <video controls src={vmRecordedPreviewUrl} className="w-full h-44 rounded-lg bg-black object-contain" />
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="truncate text-slate-500">{vmRecordedFile?.name}</span>
+                        <button
+                          type="button"
+                          onClick={startVmCameraRecording}
+                          className="text-[#1178B9] font-medium hover:underline shrink-0"
+                        >
+                          Re-Record
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={startVmCameraRecording}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#082B59] hover:bg-[#1178B9] text-white text-xs font-semibold"
+                    >
+                      <Video className="w-4 h-4" /> Start Camera Recording
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">Message Note</label>
+                  <textarea
+                    rows={2}
+                    value={vmCaption}
+                    onChange={(e) => setVmCaption(e.target.value)}
+                    placeholder="Add context or product SKU questions for our team..."
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F8FC] dark:bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!vmRecordedFile || vmSending}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1178B9] hover:bg-[#0D6096] disabled:opacity-50 text-white text-xs font-semibold"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>{vmSending ? 'Uploading Video Message...' : 'Send Video Message'}</span>
+                </button>
+              </form>
+
+              <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#15243A] dark:text-slate-100">
+                    Saved Video Messages ({videoFeedMessages.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setTab('messages')}
+                    className="text-xs font-medium text-[#1178B9] hover:underline"
+                  >
+                    Open Full Chat Center
+                  </button>
+                </div>
+
+                {videoFeedMessages.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-500 space-y-2">
+                    <Video className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
+                    <p>No video messages recorded or received yet.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {videoFeedMessages.map((vm) => (
+                      <div
+                        key={vm.id}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F5F8FC] dark:bg-slate-950 overflow-hidden flex flex-col justify-between"
+                      >
+                        {vm.attachmentUrl && (
+                          <video controls src={vm.attachmentUrl} className="w-full h-44 bg-black object-contain" />
+                        )}
+                        <div className="p-3.5 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#15243A] dark:text-slate-100 truncate">
+                              {vm.senderName}
+                            </span>
+                            <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                              {new Date(vm.createdAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-300 line-clamp-2">{vm.text}</p>
+                          <div className="pt-1 flex items-center justify-between">
+                            <span className="text-[11px] text-slate-400 truncate">{vm.conversationName}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedConvId(vm.conversationId);
+                                setTab('messages');
+                              }}
+                              className="text-[11px] font-semibold text-[#1178B9] hover:underline shrink-0"
+                            >
+                              Open Thread
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 9c. INVOICES & RECEIPTS */}
+          {tab === 'invoices' && (
+            <div className="space-y-6">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-[#15243A] dark:text-slate-100 flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-[#1178B9]" /> Official Customer Invoices ({filteredOrders.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">View, print, or download PDF invoices for every submitted order.</p>
+                  </div>
+                </div>
+                {filteredOrders.length === 0 ? (
+                  <p className="p-8 text-center text-xs text-slate-500">No invoices available yet.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredOrders.map((o) => (
+                      <div key={`inv_tab_${o.id}`} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="space-y-1">
+                          <p className="font-mono font-bold text-sm text-[#082B59] dark:text-[#EAF4FF]">
+                            {o.invoiceNumber} · {o.orderNumber}
+                          </p>
+                          <p className="text-slate-500 tabular-nums">
+                            {new Date(o.createdAt).toLocaleString()} · {ORDER_STATUS_LABELS[o.status]} · {o.currency}{' '}
+                            {o.total.toFixed(2)}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewInvoiceOrder(o)}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF] font-medium"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#1178B9]" /> View / Print
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadOrderInvoicePDF(o)}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1178B9] hover:bg-[#0D6096] text-white font-semibold"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download PDF
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+                  <h3 className="text-sm font-bold text-[#15243A] dark:text-slate-100">
+                    Financial Transaction Receipts ({filteredTransactions.length})
+                  </h3>
+                </div>
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 dark:border-slate-800 bg-[#EAF4FF] dark:bg-slate-950 text-[#082B59] dark:text-slate-300">
+                    <tr>
+                      <th className="px-4 py-2.5 font-semibold">Receipt #</th>
+                      <th className="px-4 py-2.5 font-semibold">Order #</th>
+                      <th className="px-4 py-2.5 font-semibold">Method</th>
+                      <th className="px-4 py-2.5 font-semibold">Amount</th>
+                      <th className="px-4 py-2.5 font-semibold">Status</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredTransactions.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                          No transaction receipts recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTransactions.map((tx) => (
+                        <tr key={`tx_tab_${tx.id}`} className="hover:bg-[#F5F8FC] dark:hover:bg-slate-800/40">
+                          <td className="px-4 py-2.5 font-mono font-semibold">{tx.txNumber}</td>
+                          <td className="px-4 py-2.5 font-mono">{tx.orderNumber || '—'}</td>
+                          <td className="px-4 py-2.5 capitalize">{tx.method.replace('_', ' ')}</td>
+                          <td className="px-4 py-2.5 tabular-nums font-semibold">
+                            {tx.currency} {tx.amount.toFixed(2)}
+                          </td>
+                          <td className="px-4 py-2.5 capitalize">{tx.status}</td>
+                          <td className="px-4 py-2.5 text-right space-x-2">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewReceiptTx(tx)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF]"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#1178B9]" /> View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadFinancialReceiptPDF(tx)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#082B59] text-white"
+                            >
+                              <Download className="w-3.5 h-3.5" /> PDF
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
 
           {/* 10. NOTIFICATIONS */}

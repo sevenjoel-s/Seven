@@ -117,12 +117,27 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
   const [typingPeers, setTypingPeers] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
   const [recordingVoice, setRecordingVoice] = useState(false);
+  const [recordingVideo, setRecordingVideo] = useState(false);
+  const [videoPreviewStream, setVideoPreviewStream] = useState<MediaStream | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const videoRecorderRef = useRef<MediaRecorder | null>(null);
+  const videoChunksRef = useRef<Blob[]>([]);
+  const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
+  const cancelVideoRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (videoPreviewRef.current) {
+      videoPreviewRef.current.srcObject = videoPreviewStream;
+    }
+    return () => {
+      videoPreviewStream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [videoPreviewStream]);
 
   useEffect(() => {
     if (initialConversationId) {
@@ -461,6 +476,79 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
     } catch {
       setStatusError('Microphone permission is required to record voice notes.');
     }
+  };
+
+  const toggleVideoRecording = async () => {
+    if (recordingVideo && videoRecorderRef.current) {
+      cancelVideoRef.current = false;
+      videoRecorderRef.current.stop();
+      setRecordingVideo(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setStatusError('Camera video recording is not supported in this browser. Use the attach button to upload a video.');
+      return;
+    }
+    try {
+      setStatusError(null);
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      setVideoPreviewStream(stream);
+      const mimeCandidate = MediaRecorder.isTypeSupported?.('video/webm;codecs=vp8,opus')
+        ? 'video/webm;codecs=vp8,opus'
+        : 'video/webm';
+      const recorder = MediaRecorder.isTypeSupported?.(mimeCandidate)
+        ? new MediaRecorder(stream, { mimeType: mimeCandidate })
+        : new MediaRecorder(stream);
+      videoChunksRef.current = [];
+      cancelVideoRef.current = false;
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) videoChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setVideoPreviewStream(null);
+        if (cancelVideoRef.current) {
+          cancelVideoRef.current = false;
+          videoChunksRef.current = [];
+          return;
+        }
+        const blob = new Blob(videoChunksRef.current, { type: 'video/webm' });
+        if (blob.size === 0) return;
+        const file = new File([blob], `video-message-${Date.now()}.webm`, { type: 'video/webm' });
+        setUploading(true);
+        try {
+          const token = await getToken();
+          if (!token) throw new Error('Missing token');
+          const res = await uploadFileToServer(file, token);
+          await sendMessage(draft.trim() || 'Video message', {
+            url: res.url,
+            name: res.name,
+            mime: res.mime,
+            msgType: 'video',
+          });
+        } catch (err) {
+          setStatusError(err instanceof Error ? err.message : 'Video message upload failed.');
+        } finally {
+          setUploading(false);
+        }
+      };
+      recorder.start();
+      videoRecorderRef.current = recorder;
+      setRecordingVideo(true);
+    } catch {
+      setStatusError('Camera and microphone permissions are required to record a video message.');
+    }
+  };
+
+  const cancelVideoRecording = () => {
+    cancelVideoRef.current = true;
+    if (videoRecorderRef.current && recordingVideo) {
+      videoRecorderRef.current.stop();
+    } else {
+      videoPreviewStream?.getTracks().forEach((t) => t.stop());
+      setVideoPreviewStream(null);
+    }
+    setRecordingVideo(false);
   };
 
   const toggleReaction = async (msg: ChatMessage, emoji: string) => {
@@ -1139,6 +1227,47 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
               </div>
             )}
 
+            {/* Live Video Message Preview Strip */}
+            {recordingVideo && (
+              <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-[#082B59] text-white flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <video
+                    ref={videoPreviewRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="w-28 h-20 rounded-lg object-cover bg-black border border-white/20"
+                  />
+                  <div className="space-y-1 text-xs">
+                    <div className="inline-flex items-center gap-1.5 font-semibold text-red-300">
+                      <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                      <span>Recording Video Message...</span>
+                    </div>
+                    <p className="text-[11px] text-[#EAF4FF]/80">
+                      Click Stop &amp; Send to upload directly to this conversation.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleVideoRecording}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    <span>Stop &amp; Send Video</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelVideoRecording}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-white/25 hover:bg-white/10 text-xs font-medium"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Composer */}
             <form
               onSubmit={(e) => {
@@ -1164,8 +1293,10 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
               </button>
               <button
                 type="button"
+                disabled={uploading || recordingVideo}
                 onClick={toggleVoiceRecording}
                 title={recordingVoice ? 'Stop & Send Voice Note' : 'Record Voice Note'}
+                aria-label={recordingVoice ? 'Stop & Send Voice Note' : 'Record Voice Note'}
                 className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center p-2 rounded-lg border ${
                   recordingVoice
                     ? 'border-red-600 bg-red-600 text-white'
@@ -1173,6 +1304,20 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
                 }`}
               >
                 {recordingVoice ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                disabled={uploading || recordingVoice}
+                onClick={toggleVideoRecording}
+                title={recordingVideo ? 'Stop & Send Video Message' : 'Record Video Message'}
+                aria-label={recordingVideo ? 'Stop & Send Video Message' : 'Record Video Message'}
+                className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center p-2 rounded-lg border ${
+                  recordingVideo
+                    ? 'border-red-600 bg-red-600 text-white'
+                    : 'border-slate-200 dark:border-slate-700 hover:bg-[#EAF4FF] dark:hover:bg-slate-800 text-[#293858] dark:text-slate-300'
+                }`}
+              >
+                {recordingVideo ? <Square className="w-4 h-4" /> : <Video className="w-4 h-4" />}
               </button>
               <button
                 type="button"
